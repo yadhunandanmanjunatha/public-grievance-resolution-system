@@ -210,12 +210,24 @@
         <div class="panel">
           <div class="panel-header">
             <h2 class="panel-title">Official Grievance Register (<span id="queue-count" class="tabular">0</span>)</h2>
-            <span style="font-size:12px;color:var(--text-muted);">Sorted by Escalation &amp; SLA Urgency</span>
+            <div id="batch-bar" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span class="badge badge-medium tabular" id="batch-selected-cnt">0 selected</span>
+              <select id="batch-status-select" class="form-control" style="width:auto;padding:4px 8px;font-size:12px;">
+                <option value="">Set Status...</option>
+                <option value="Assigned">Assigned</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+              <input id="batch-officer-input" class="form-control" style="width:150px;padding:4px 8px;font-size:12px;" placeholder="Assign officer..." />
+              <button type="button" id="btn-batch-apply" class="btn btn-primary btn-sm">Apply Batch</button>
+            </div>
+            <span id="queue-sort-hint" style="font-size:12px;color:var(--text-muted);">Sorted by Escalation &amp; SLA Urgency</span>
           </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
+                  <th style="width:32px;"><input type="checkbox" id="batch-select-all" aria-label="Select all grievances" /></th>
                   <th>Reference &amp; Lang</th>
                   <th>Grievance &amp; Location</th>
                   <th>Assigned Department</th>
@@ -310,6 +322,13 @@
                 </div>
               </div>
 
+              <div class="form-group" style="margin-bottom:10px;">
+                <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;">
+                  <input type="checkbox" id="inp-declaration" required style="margin-top:3px;" />
+                  <span>I declare that the grievance details, location, and supporting photographs submitted are true and relate to a genuine public service issue.</span>
+                </label>
+              </div>
+
               <div class="btn-row">
                 <button type="button" id="btn-preview-intake" class="btn btn-secondary" data-i18n="btnPreview">Verify Department &amp; Similar Reports</button>
                 <button type="submit" id="btn-submit-intake" class="btn btn-primary" data-i18n="btnSubmit">Submit &amp; Auto-Dispatch Grievance</button>
@@ -336,19 +355,22 @@
       </div>
     </section>
 
-    <!-- TAB 4: CITIZEN UPDATES & NOTIFICATIONS INBOX -->
+    <!-- TAB 4: CITIZEN UPDATES & OFFICIAL DISPATCH NOTICES -->
     <section id="view-updates" class="view-section">
       <div class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">Citizen Grievance Updates &amp; SMS/Portal Alert Log</h2>
+          <div>
+            <h2 class="panel-title">Official Grievance Status &amp; Dispatch Notices</h2>
+            <span style="font-size:12px;color:var(--text-muted);">Citizen contact details are masked for privacy; SMS alerts are dispatched directly to registered complainants.</span>
+          </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <input id="notif-filter-input" type="text" class="form-control" style="width:230px;padding:5px 9px;font-size:12.5px;" placeholder="Filter by Ref ID, name, or phone..." />
-            <button type="button" id="btn-notif-filter" class="btn btn-secondary btn-sm">Filter Updates</button>
-            <button type="button" id="btn-notif-mark-all" class="btn btn-primary btn-sm">Mark All Read</button>
+            <input id="notif-filter-input" type="text" class="form-control" style="width:240px;padding:5px 9px;font-size:12.5px;" placeholder="Enter Reference ID (e.g., GRV-2026-0001)..." />
+            <button type="button" id="btn-notif-filter" class="btn btn-secondary btn-sm">Look Up Updates</button>
+            <button type="button" id="btn-notif-mark-all" class="btn btn-primary btn-sm">Acknowledge All</button>
           </div>
         </div>
-        <div class="panel-body" id="notifications-list-body">
-          <div class="empty-state">Loading updates...</div>
+        <div class="table-wrap" id="notifications-list-body">
+          <div class="empty-state">Loading official status notices...</div>
         </div>
       </div>
     </section>

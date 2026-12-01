@@ -4,12 +4,28 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from .nlp.pipeline import GrievanceNLPAnalyzer
 from .seed_data import SEED_GRIEVANCES
+
+
+def mask_contact(contact: Optional[str]) -> str:
+    """Redact phone numbers and email addresses for citizen privacy."""
+    val = (contact or "").strip()
+    if not val:
+        return ""
+    if "@" in val:
+        local, domain = val.split("@", 1)
+        prefix = local[0] if local else "*"
+        return f"{prefix}***@{domain}"
+    digits = re.sub(r"\D", "", val)
+    if len(digits) >= 4:
+        return f"******{digits[-4:]}"
+    return "******"
 
 
 DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "grievances.db")
@@ -143,6 +159,10 @@ class GrievanceRepository:
         d["topic_keywords"] = json.loads(d.pop("topic_keywords_json"))
         d["duplicate_matches"] = json.loads(d.pop("duplicate_matches_json"))
         d["attachments"] = json.loads(d.pop("attachments_json", "[]") or "[]")
+        d["citizen_contact_masked"] = mask_contact(d.get("citizen_contact"))
+        d["citizen_contact"] = d["citizen_contact_masked"]
+        if isinstance(d.get("entities"), dict) and d["entities"].get("phone_numbers"):
+            d["entities"]["phone_numbers"] = [mask_contact(p) for p in d["entities"]["phone_numbers"]]
         d["is_duplicate"] = bool(d["is_duplicate"])
         d["escalated"] = bool(d.get("escalated", 0))
         d["escalation_level"] = int(d.get("escalation_level") or 0)
@@ -278,6 +298,7 @@ class GrievanceRepository:
         res = []
         for r in rows:
             item = dict(r)
+            item["recipient_contact"] = mask_contact(item.get("recipient_contact"))
             item["is_read"] = bool(item["is_read"])
             res.append(item)
         return res

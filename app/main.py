@@ -399,6 +399,36 @@ def submit_citizen_feedback(grievance_id: int, req: CitizenFeedbackRequest) -> D
     return updated  # type: ignore[return-value]
 
 
+@app.post("/api/grievances/{grievance_id}/resolve-cluster")
+def resolve_grievance_cluster(grievance_id: int, req: GrievanceUpdateRequest) -> Dict[str, Any]:
+    primary = repo.get_by_id(grievance_id)
+    if not primary:
+        raise HTTPException(status_code=404, detail="Grievance not found")
+
+    notes = req.resolution_notes or "Issue resolved on site; consolidated duplicate tickets closed together."
+    officer = req.assigned_officer or primary.get("assigned_officer") or "Department Nodal Officer"
+    updated_primary = repo.update_grievance(
+        grievance_id,
+        {"status": "Resolved", "assigned_officer": officer, "resolution_notes": notes},
+        actor=officer,
+    )
+    all_items = repo.list_all()
+    closed_children = 0
+    for child in all_items:
+        if child.get("parent_grievance_id") == grievance_id and child["status"] != "Resolved":
+            repo.update_grievance(
+                int(child["id"]),
+                {
+                    "status": "Resolved",
+                    "assigned_officer": officer,
+                    "resolution_notes": f"Resolved via consolidated primary grievance {primary['reference_id']}: {notes}",
+                },
+                actor=officer,
+            )
+            closed_children += 1
+    return {"primary": updated_primary, "linked_closed_count": closed_children}
+
+
 @app.patch("/api/grievances/{grievance_id}")
 def update_grievance(grievance_id: int, req: GrievanceUpdateRequest) -> Dict[str, Any]:
     updates = req.model_dump(exclude_none=True)

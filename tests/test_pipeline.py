@@ -96,233 +96,262 @@ class TestMultilingualNLP(unittest.TestCase):
 
 class TestFastAPIEndpoints(unittest.TestCase):
     def test_end_to_end_api_flow(self) -> None:
-        with TestClient(app) as client:
-            health = client.get("/api/health")
-            self.assertEqual(health.status_code, 200)
-            self.assertGreaterEqual(health.json()["grievances_count"], 20)
+        import app.main as main_mod
+        orig_repo = main_mod.repo
+        tmp_db = tempfile.NamedTemporaryFile(suffix=".db")
+        main_mod.repo = GrievanceRepository(db_path=tmp_db.name)
+        try:
+            with TestClient(app) as client:
+                health = client.get("/api/health")
+                self.assertEqual(health.status_code, 200)
+                self.assertGreaterEqual(health.json()["grievances_count"], 20)
 
-            home = client.get("/")
-            self.assertEqual(home.status_code, 200)
-            self.assertIn("Public Grievance Redressal Portal", home.text)
-            self.assertIn("Citizen Helpdesk (Sahayata Desk)", home.text)
-            self.assertIn("Citizen Updates &amp; Alerts", home.text)
-            # Ensure technical ML internals & loud classes are NOT exposed in the public HTML
-            self.assertNotIn("FeatureUnion", home.text)
-            self.assertNotIn("5-Fold CV", home.text)
-            self.assertNotIn("NMF Topic Modeling", home.text)
-            self.assertNotIn("btn-saffron", home.text)
+                home = client.get("/")
+                self.assertEqual(home.status_code, 200)
+                self.assertIn("Public Grievance Redressal Portal", home.text)
+                self.assertIn("Citizen Helpdesk (Sahayata Desk)", home.text)
+                self.assertIn("Citizen Updates &amp; Alerts", home.text)
+                # Ensure technical ML internals & loud classes are NOT exposed in the public HTML
+                self.assertNotIn("FeatureUnion", home.text)
+                self.assertNotIn("5-Fold CV", home.text)
+                self.assertNotIn("NMF Topic Modeling", home.text)
+                self.assertNotIn("btn-saffron", home.text)
 
-            csv_res = client.get("/api/grievances/export.csv")
-            self.assertEqual(csv_res.status_code, 200)
-            self.assertIn("Reference ID,Created At,Citizen Name", csv_res.text)
+                csv_res = client.get("/api/grievances/export.csv")
+                self.assertEqual(csv_res.status_code, 200)
+                self.assertIn("Reference ID,Created At,Citizen Name", csv_res.text)
 
-            drill = client.get("/api/analytics?timeframe=7d")
-            self.assertEqual(drill.status_code, 200)
-            self.assertIn("resolution_rate_pct", drill.json()["summary"])
+                drill = client.get("/api/analytics?timeframe=7d")
+                self.assertEqual(drill.status_code, 200)
+                self.assertIn("resolution_rate_pct", drill.json()["summary"])
 
-            notifs = client.get("/api/notifications")
-            self.assertEqual(notifs.status_code, 200)
-            self.assertIn("items", notifs.json())
+                notifs = client.get("/api/notifications")
+                self.assertEqual(notifs.status_code, 200)
+                self.assertIn("items", notifs.json())
 
-            sweep = client.post("/api/dispatch/sla-sweep")
-            self.assertEqual(sweep.status_code, 200)
-            self.assertIn("auto_escalated", sweep.json())
+                sweep = client.post("/api/dispatch/sla-sweep")
+                self.assertEqual(sweep.status_code, 200)
+                self.assertIn("auto_escalated", sweep.json())
 
-            charter = client.get("/api/charter")
-            self.assertEqual(charter.status_code, 200)
-            self.assertEqual(len(charter.json()["departments"]), 8)
-            self.assertEqual(len(charter.json()["sla_tiers"]), 4)
+                charter = client.get("/api/charter")
+                self.assertEqual(charter.status_code, 200)
+                self.assertEqual(len(charter.json()["departments"]), 8)
+                self.assertEqual(len(charter.json()["sla_tiers"]), 4)
 
-            track_res = client.get("/api/grievances/track/GRV-2026-0001")
-            self.assertEqual(track_res.status_code, 200)
-            self.assertEqual(track_res.json()["reference_id"], "GRV-2026-0001")
+                track_res = client.get("/api/grievances/track/GRV-2026-0001")
+                self.assertEqual(track_res.status_code, 200)
+                self.assertEqual(track_res.json()["reference_id"], "GRV-2026-0001")
+                self.assertNotIn("+91-", track_res.json()["citizen_contact"])
 
-            # Test image attachment upload + CV analysis + static retrieval + invalid MIME rejection
-            buf = io.BytesIO()
-            Image.new("RGB", (80, 80), color=(90, 92, 95)).save(buf, format="PNG")
-            tiny_png = buf.getvalue()
-            up_res = client.post(
-                "/api/attachments",
-                files=[("files", ("pothole_evidence.png", tiny_png, "image/png"))],
-            )
-            self.assertEqual(up_res.status_code, 200)
-            atts = up_res.json()["attachments"]
-            self.assertEqual(len(atts), 1)
-            self.assertTrue(atts[0]["url"].startswith("/uploads/"))
-            self.assertIn("dhash", atts[0])
-            self.assertEqual(atts[0]["suggested_category"], "Roads & Public Works")
-
-            # Verify preview includes image consistency check
-            prev_img = client.post(
-                "/api/grievances/preview",
-                json={
-                    "title": "Deep pothole",
-                    "description": "Large pothole on main road causing traffic hazard",
-                    "attachments": atts,
-                },
-            )
-            self.assertEqual(prev_img.status_code, 200)
-            self.assertIn("image_verification", prev_img.json())
-            self.assertIn("Roads & Public Works", prev_img.json()["image_verification"]["consistency_note"])
-
-            fetched_img = client.get(atts[0]["url"])
-            self.assertEqual(fetched_img.status_code, 200)
-
-            bad_up = client.post(
-                "/api/attachments",
-                files=[("files", ("script.txt", b"hello", "text/plain"))],
-            )
-            self.assertEqual(bad_up.status_code, 400)
-
-            # Test Helpdesk Chatbot: Reference ID lookup, SLA query, and multilingual issue routing
-            chat_status = client.post("/api/helpdesk/chat", json={"message": "Status of GRV-2026-0001"})
-            self.assertEqual(chat_status.status_code, 200)
-            self.assertEqual(chat_status.json()["intent"], "status_lookup")
-            self.assertIn("GRV-2026-0001", chat_status.json()["reply"])
-
-            chat_sla = client.post("/api/helpdesk/chat", json={"message": "What are the SLA timelines?"})
-            self.assertEqual(chat_sla.status_code, 200)
-            self.assertEqual(chat_sla.json()["intent"], "sla_policy")
-
-            chat_issue = client.post(
-                "/api/helpdesk/chat",
-                json={"message": "राजेंद्र नगर में बिजली नहीं आ रही है और ट्रांसफार्मर जल गया है"},
-            )
-            self.assertEqual(chat_issue.status_code, 200)
-            self.assertEqual(chat_issue.json()["intent"], "issue_pre_triage")
-            self.assertEqual(chat_issue.json()["reply_language"], "hi")
-            self.assertIn("Electricity", chat_issue.json()["reply"])
-
-            chat_kn = client.post(
-                "/api/helpdesk/chat",
-                json={"message": "GRV-2026-0001", "ui_language": "kn"},
-            )
-            self.assertEqual(chat_kn.status_code, 200)
-            self.assertEqual(chat_kn.json()["reply_language"], "kn")
-            self.assertIn("ಲೈವ್ ದೂರು ಸ್ಥಿತಿ", chat_kn.json()["reply"])
-            self.assertEqual(chat_kn.json()["active_reference_id"], "GRV-2026-0001")
-
-            # Test stateful follow-up and locality search in chatbot
-            chat_followup = client.post(
-                "/api/helpdesk/chat",
-                json={"message": "Who is the officer assigned?", "last_reference_id": "GRV-2026-0001"},
-            )
-            self.assertEqual(chat_followup.status_code, 200)
-            self.assertEqual(chat_followup.json()["intent"], "status_lookup")
-
-            chat_search = client.post(
-                "/api/helpdesk/chat",
-                json={"message": "find Indiranagar"},
-            )
-            self.assertEqual(chat_search.status_code, 200)
-            self.assertEqual(chat_search.json()["intent"], "search_results")
-
-            # Test auto-dispatch & notification generation via POST /api/grievances
-            post_grv = client.post(
-                "/api/grievances",
-                json={
-                    "citizen_name": "Kiran Rao",
-                    "citizen_contact": "+91-99887-76655",
-                    "title": "Live electric wire sparking on road",
-                    "description": "High tension live wire snapped and sparking outside school gate in Rajendra Nagar Ward 12!",
-                    "submitted_location": "Rajendra Nagar, Ward 12",
-                },
-            )
-            self.assertEqual(post_grv.status_code, 201)
-            created_json = post_grv.json()
-            self.assertEqual(created_json["status"], "In Progress")
-            self.assertTrue(len(created_json["assigned_officer"]) > 0)
-            self.assertGreaterEqual(len(created_json["notifications"]), 1)
-
-            # Test GPS proximity duplicate detection
-            gps_analyzer = GrievanceNLPAnalyzer()
-            gps_a = gps_analyzer.analyze(
-                text="Streetlight pole damaged on corner lane",
-                gps_latitude=12.97160,
-                gps_longitude=77.59460,
-            )
-            rec_a = {
-                "id": 99,
-                "reference_id": "GRV-2026-0099",
-                "title": "Damaged streetlight pole",
-                "description": "Streetlight pole damaged on corner lane",
-                "canonical_text": gps_a["canonical_text"],
-                "entities": gps_a["entities"],
-                "category": gps_a["classification"]["category"],
-                "status": "Open",
-                "language_name": "English",
-                "gps_latitude": 12.97162,
-                "gps_longitude": 77.59462,
-            }
-            gps_b = gps_analyzer.analyze(
-                text="ಬೀದಿ ದೀಪದ ಕಂಬ ಮುರಿದಿದೆ",
-                gps_latitude=12.97161,
-                gps_longitude=77.59461,
-                existing_records=[rec_a],
-            )
-            self.assertTrue(len(gps_b["duplicates"]["matches"]) >= 1)
-            self.assertLessEqual(gps_b["duplicates"]["matches"][0]["distance_meters"], 15)
-
-            analytics = client.get("/api/analytics")
-            self.assertEqual(analytics.status_code, 200)
-            a_json = analytics.json()
-            self.assertGreaterEqual(len(a_json["topics"]), 3)
-            self.assertGreaterEqual(a_json["summary"]["regional_language_count"], 6)
-
-            preview = client.post(
-                "/api/grievances/preview",
-                json={
-                    "title": "Garbage overflow",
-                    "description": "Garbage has not been collected for 5 days in Gandhi Nagar Ward 9, foul smell and mosquitoes.",
-                    "submitted_location": "Gandhi Nagar, Ward 9",
-                },
-            )
-            self.assertEqual(preview.status_code, 200)
-            p_json = preview.json()
-            self.assertEqual(p_json["classification"]["category"], "Sanitation & Solid Waste")
-
-            # Create and update grievance in an isolated repository test as well
-            with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
-                repo = GrievanceRepository(db_path=tmp.name)
-                analyzer = GrievanceNLPAnalyzer()
-                analysis = analyzer.analyze(
-                    text="Streetlights are off in Salt Lake Sector 3 for 6 days",
-                    submitted_location="Salt Lake Sector 3",
+                # Test image attachment upload + CV analysis + static retrieval + invalid MIME rejection
+                buf = io.BytesIO()
+                Image.new("RGB", (80, 80), color=(90, 92, 95)).save(buf, format="PNG")
+                tiny_png = buf.getvalue()
+                up_res = client.post(
+                    "/api/attachments",
+                    files=[("files", ("pothole_evidence.png", tiny_png, "image/png"))],
                 )
-                created = repo.create_grievance(
-                    payload={
-                        "citizen_name": "Test Citizen",
-                        "citizen_contact": "9876543210",
-                        "title": "Streetlights out",
-                        "description": "Streetlights are off in Salt Lake Sector 3 for 6 days",
-                        "submitted_location": "Salt Lake Sector 3",
+                self.assertEqual(up_res.status_code, 200)
+                atts = up_res.json()["attachments"]
+                self.assertEqual(len(atts), 1)
+                self.assertTrue(atts[0]["url"].startswith("/uploads/"))
+                self.assertIn("dhash", atts[0])
+                self.assertEqual(atts[0]["suggested_category"], "Roads & Public Works")
+
+                # Verify preview includes image consistency check
+                prev_img = client.post(
+                    "/api/grievances/preview",
+                    json={
+                        "title": "Deep pothole",
+                        "description": "Large pothole on main road causing traffic hazard",
                         "attachments": atts,
                     },
-                    analysis=analysis,
                 )
-                self.assertEqual(created["status"], "Open")
-                self.assertEqual(len(created["attachments"]), 1)
-                self.assertGreaterEqual(len(created["history"]), 1)
+                self.assertEqual(prev_img.status_code, 200)
+                self.assertIn("image_verification", prev_img.json())
+                self.assertIn("Roads & Public Works", prev_img.json()["image_verification"]["consistency_note"])
 
-                updated = repo.update_grievance(created["id"], {"status": "Resolved", "assigned_officer": "Eng. Roy"})
-                self.assertIsNotNone(updated)
-                self.assertEqual(updated["status"], "Resolved")
-                self.assertGreaterEqual(len(updated["history"]), 2)
+                fetched_img = client.get(atts[0]["url"])
+                self.assertEqual(fetched_img.status_code, 200)
+                # Clean up uploaded test file
+                uploaded_disk_path = os.path.join(main_mod.UPLOADS_DIR, atts[0]["filename"])
+                if os.path.exists(uploaded_disk_path):
+                    os.remove(uploaded_disk_path)
 
-                # Test citizen dissatisfaction reopening & escalating
-                reopened = repo.update_grievance(
-                    created["id"],
-                    {
-                        "citizen_rating": 1,
-                        "citizen_feedback": "Light still not working",
-                        "status": "Open",
-                        "escalated": 1,
-                        "escalation_level": 1,
+                bad_up = client.post(
+                    "/api/attachments",
+                    files=[("files", ("script.txt", b"hello", "text/plain"))],
+                )
+                self.assertEqual(bad_up.status_code, 400)
+
+                # Test Helpdesk Chatbot: Reference ID lookup, SLA query, and multilingual issue routing
+                chat_status = client.post("/api/helpdesk/chat", json={"message": "Status of GRV-2026-0001"})
+                self.assertEqual(chat_status.status_code, 200)
+                self.assertEqual(chat_status.json()["intent"], "status_lookup")
+                self.assertIn("GRV-2026-0001", chat_status.json()["reply"])
+
+                chat_sla = client.post("/api/helpdesk/chat", json={"message": "What are the SLA timelines?"})
+                self.assertEqual(chat_sla.status_code, 200)
+                self.assertEqual(chat_sla.json()["intent"], "sla_policy")
+
+                chat_issue = client.post(
+                    "/api/helpdesk/chat",
+                    json={"message": "राजेंद्र नगर में बिजली नहीं आ रही है और ट्रांसफार्मर जल गया है"},
+                )
+                self.assertEqual(chat_issue.status_code, 200)
+                self.assertEqual(chat_issue.json()["intent"], "issue_pre_triage")
+                self.assertEqual(chat_issue.json()["reply_language"], "hi")
+                self.assertIn("Electricity", chat_issue.json()["reply"])
+
+                chat_kn = client.post(
+                    "/api/helpdesk/chat",
+                    json={"message": "GRV-2026-0001", "ui_language": "kn"},
+                )
+                self.assertEqual(chat_kn.status_code, 200)
+                self.assertEqual(chat_kn.json()["reply_language"], "kn")
+                self.assertIn("ಲೈವ್ ದೂರು ಸ್ಥಿತಿ", chat_kn.json()["reply"])
+                self.assertEqual(chat_kn.json()["active_reference_id"], "GRV-2026-0001")
+
+                # Test stateful follow-up and locality search in chatbot
+                chat_followup = client.post(
+                    "/api/helpdesk/chat",
+                    json={"message": "Who is the officer assigned?", "last_reference_id": "GRV-2026-0001"},
+                )
+                self.assertEqual(chat_followup.status_code, 200)
+                self.assertEqual(chat_followup.json()["intent"], "status_lookup")
+
+                chat_search = client.post(
+                    "/api/helpdesk/chat",
+                    json={"message": "find Indiranagar"},
+                )
+                self.assertEqual(chat_search.status_code, 200)
+                self.assertEqual(chat_search.json()["intent"], "search_results")
+
+                # Test auto-dispatch, PII contact masking, & notification generation via POST /api/grievances
+                post_grv = client.post(
+                    "/api/grievances",
+                    json={
+                        "citizen_name": "Kiran Rao",
+                        "citizen_contact": "+91-99887-76655",
+                        "title": "Live electric wire sparking on road",
+                        "description": "High tension live wire snapped and sparking outside school gate in Rajendra Nagar Ward 12!",
+                        "submitted_location": "Rajendra Nagar, Ward 12",
                     },
-                    actor="Test Citizen",
                 )
-                self.assertEqual(reopened["status"], "Open")
-                self.assertEqual(reopened["escalation_level"], 1)
+                self.assertEqual(post_grv.status_code, 201)
+                created_json = post_grv.json()
+                self.assertEqual(created_json["status"], "In Progress")
+                self.assertTrue(len(created_json["assigned_officer"]) > 0)
+                self.assertGreaterEqual(len(created_json["notifications"]), 1)
+                # Ensure raw mobile number is masked in API and notifications
+                self.assertEqual(created_json["citizen_contact"], "******6655")
+                self.assertEqual(created_json["notifications"][0]["recipient_contact"], "******6655")
+                self.assertNotIn("99887", str(created_json))
+
+                # Test Resolve Cluster cascading closure to linked duplicate reports
+                all_items = client.get("/api/grievances").json()["items"]
+                dup_child = next((x for x in all_items if x["is_duplicate"] and x["parent_grievance_id"] and x["status"] != "Resolved"), None)
+                if dup_child:
+                    cluster_res = client.post(
+                        f"/api/grievances/{dup_child['parent_grievance_id']}/resolve-cluster",
+                        json={"resolution_notes": "Pipeline replaced and pressure restored."},
+                    )
+                    self.assertEqual(cluster_res.status_code, 200)
+                    self.assertGreaterEqual(cluster_res.json()["linked_closed_count"], 1)
+
+                # Test GPS proximity duplicate detection
+                gps_analyzer = GrievanceNLPAnalyzer()
+                gps_a = gps_analyzer.analyze(
+                    text="Streetlight pole damaged on corner lane",
+                    gps_latitude=12.97160,
+                    gps_longitude=77.59460,
+                )
+                rec_a = {
+                    "id": 99,
+                    "reference_id": "GRV-2026-0099",
+                    "title": "Damaged streetlight pole",
+                    "description": "Streetlight pole damaged on corner lane",
+                    "canonical_text": gps_a["canonical_text"],
+                    "entities": gps_a["entities"],
+                    "category": gps_a["classification"]["category"],
+                    "status": "Open",
+                    "language_name": "English",
+                    "gps_latitude": 12.97162,
+                    "gps_longitude": 77.59462,
+                }
+                gps_b = gps_analyzer.analyze(
+                    text="ಬೀದಿ ದೀಪದ ಕಂಬ ಮುರಿದಿದೆ",
+                    gps_latitude=12.97161,
+                    gps_longitude=77.59461,
+                    existing_records=[rec_a],
+                )
+                self.assertTrue(len(gps_b["duplicates"]["matches"]) >= 1)
+                self.assertLessEqual(gps_b["duplicates"]["matches"][0]["distance_meters"], 15)
+
+                analytics = client.get("/api/analytics")
+                self.assertEqual(analytics.status_code, 200)
+                a_json = analytics.json()
+                self.assertGreaterEqual(len(a_json["topics"]), 3)
+                self.assertGreaterEqual(a_json["summary"]["regional_language_count"], 6)
+
+                preview = client.post(
+                    "/api/grievances/preview",
+                    json={
+                        "title": "Garbage overflow",
+                        "description": "Garbage has not been collected for 5 days in Gandhi Nagar Ward 9, foul smell and mosquitoes.",
+                        "submitted_location": "Gandhi Nagar, Ward 9",
+                    },
+                )
+                self.assertEqual(preview.status_code, 200)
+                p_json = preview.json()
+                self.assertEqual(p_json["classification"]["category"], "Sanitation & Solid Waste")
+
+                # Create and update grievance in an isolated repository test as well
+                with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+                    repo = GrievanceRepository(db_path=tmp.name)
+                    analyzer = GrievanceNLPAnalyzer()
+                    analysis = analyzer.analyze(
+                        text="Streetlights are off in Salt Lake Sector 3 for 6 days",
+                        submitted_location="Salt Lake Sector 3",
+                    )
+                    created = repo.create_grievance(
+                        payload={
+                            "citizen_name": "Test Citizen",
+                            "citizen_contact": "9876543210",
+                            "title": "Streetlights out",
+                            "description": "Streetlights are off in Salt Lake Sector 3 for 6 days",
+                            "submitted_location": "Salt Lake Sector 3",
+                            "attachments": atts,
+                        },
+                        analysis=analysis,
+                    )
+                    self.assertEqual(created["status"], "Open")
+                    self.assertEqual(created["citizen_contact"], "******3210")
+                    self.assertEqual(len(created["attachments"]), 1)
+                    self.assertGreaterEqual(len(created["history"]), 1)
+
+                    updated = repo.update_grievance(created["id"], {"status": "Resolved", "assigned_officer": "Eng. Roy"})
+                    self.assertIsNotNone(updated)
+                    self.assertEqual(updated["status"], "Resolved")
+                    self.assertGreaterEqual(len(updated["history"]), 2)
+
+                    # Test citizen dissatisfaction reopening & escalating
+                    reopened = repo.update_grievance(
+                        created["id"],
+                        {
+                            "citizen_rating": 1,
+                            "citizen_feedback": "Light still not working",
+                            "status": "Open",
+                            "escalated": 1,
+                            "escalation_level": 1,
+                        },
+                        actor="Test Citizen",
+                    )
+                    self.assertEqual(reopened["status"], "Open")
+                    self.assertEqual(reopened["escalation_level"], 1)
+        finally:
+            main_mod.repo = orig_repo
+            tmp_db.close()
 
 
 if __name__ == "__main__":

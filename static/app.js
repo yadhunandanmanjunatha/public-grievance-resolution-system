@@ -15,6 +15,7 @@
     gps: null, // { lat, lon, accuracy, source }
     fontScalePx: 14,
     lastChatRefId: null,
+    selectedBatchIds: new Set(),
   };
 
   const LOCALIZED_QUICK_QUERIES = {
@@ -256,28 +257,48 @@
       return;
     }
 
-    container.innerHTML = items
-      .map(
-        (n) => `
-        <div class="notif-row ${n.is_read ? "" : "unread"}">
-          <div>
-            <div style="font-weight:700;font-size:13.5px;color:var(--gov-dark);">
-              ${escapeHtml(n.title)}
-              <span class="badge badge-neutral" style="margin-left:6px;">${escapeHtml(n.channel)}</span>
-            </div>
-            <div style="font-size:13px;color:var(--text-secondary);margin:3px 0;">${escapeHtml(n.message)}</div>
-            <div class="row-meta">
-              Recipient: <strong>${escapeHtml(n.recipient_name)}</strong> ${n.recipient_contact ? `(${escapeHtml(n.recipient_contact)})` : ""} &bull; ${new Date(n.created_at).toLocaleString()}
-            </div>
-          </div>
-          <div style="display:flex;gap:6px;flex-shrink:0;">
-            <button type="button" class="btn btn-secondary btn-sm" data-notif-grievance="${n.grievance_id}">Open Ticket</button>
-            ${!n.is_read ? `<button type="button" class="btn btn-secondary btn-sm" data-notif-read="${n.id}">Mark Read</button>` : ""}
-          </div>
-        </div>
-      `
-      )
-      .join("");
+    container.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Reference ID</th>
+            <th>Update Notice &amp; Action Taken</th>
+            <th>Notification Channel</th>
+            <th>Timestamp</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items
+            .map(
+              (n) => `
+              <tr class="${n.is_read ? "" : "selected"}" style="cursor:default;">
+                <td class="tabular">
+                  <strong style="color:var(--gov-navy);">${escapeHtml(n.reference_id)}</strong>
+                  ${!n.is_read ? '<div><span class="badge badge-medium" style="margin-top:3px;">New Notice</span></div>' : ""}
+                </td>
+                <td>
+                  <div class="row-title">${escapeHtml(n.title)}</div>
+                  <div style="font-size:12.5px;color:var(--text-secondary);">${escapeHtml(n.message)}</div>
+                </td>
+                <td>
+                  <span class="badge badge-neutral">${escapeHtml(n.channel)}</span>
+                  <div class="row-meta" style="margin-top:3px;">Dispatched to registered contact (Privacy Protected)</div>
+                </td>
+                <td class="tabular" style="font-size:12px;color:var(--text-muted);">${new Date(n.created_at).toLocaleString()}</td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-notif-grievance="${n.grievance_id}">View Docket</button>
+                    ${!n.is_read ? `<button type="button" class="btn btn-secondary btn-sm" data-notif-read="${n.id}">Acknowledge</button>` : ""}
+                  </div>
+                </td>
+              </tr>
+            `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
 
     container.querySelectorAll("button[data-notif-grievance]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -345,19 +366,32 @@
     renderDetailPane();
   }
 
+  function updateBatchBarUi() {
+    const bar = document.getElementById("batch-bar");
+    const hint = document.getElementById("queue-sort-hint");
+    const cnt = state.selectedBatchIds.size;
+    if (bar && hint) {
+      bar.style.display = cnt > 0 ? "flex" : "none";
+      hint.style.display = cnt > 0 ? "none" : "inline";
+      const lbl = document.getElementById("batch-selected-cnt");
+      if (lbl) lbl.textContent = `${cnt} selected`;
+    }
+  }
+
   function renderQueueTable() {
     const tbody = document.getElementById("queue-tbody");
     document.getElementById("queue-count").textContent = String(state.grievances.length);
 
     if (!state.grievances.length) {
       tbody.innerHTML =
-        '<tr><td colspan="5" class="empty-state">No matching grievance records found.</td></tr>';
+        '<tr><td colspan="6" class="empty-state">No matching grievance records found.</td></tr>';
       return;
     }
 
     tbody.innerHTML = state.grievances
       .map((item) => {
         const isSelected = item.id === state.selectedId;
+        const isChecked = state.selectedBatchIds.has(item.id);
         const dupTag =
           item.is_duplicate
             ? `<span class="badge badge-duplicate">Duplicate of ${escapeHtml(item.parent_reference_id || "Existing")}</span>`
@@ -390,6 +424,9 @@
         return `
           <tr data-id="${item.id}" class="${isSelected ? "selected" : ""}">
             <td>
+              <input type="checkbox" class="batch-row-cb" data-cb-id="${item.id}" ${isChecked ? "checked" : ""} aria-label="Select ${escapeHtml(item.reference_id)}" />
+            </td>
+            <td>
               <div class="tabular" style="font-weight:700;color:var(--gov-navy);">${escapeHtml(item.reference_id)}</div>
               <div class="row-meta">${escapeHtml(item.language_name)}</div>
               <div class="row-meta">${formatRelativeTime(item.created_at)}</div>
@@ -417,9 +454,20 @@
       })
       .join("");
 
+    tbody.querySelectorAll(".batch-row-cb").forEach((cb) => {
+      cb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const gid = Number(cb.dataset.cbId);
+        if (cb.checked) state.selectedBatchIds.add(gid);
+        else state.selectedBatchIds.delete(gid);
+        updateBatchBarUi();
+      });
+    });
+
     tbody.querySelectorAll("tr[data-id]").forEach((row) => {
       row.addEventListener("click", () => selectAndRenderDetail(Number(row.dataset.id)));
     });
+    updateBatchBarUi();
   }
 
   function renderEntitiesTags(entities) {
@@ -607,7 +655,7 @@
         <div style="margin-bottom:8px;">${renderEntitiesTags(item.entities)}</div>
         <div class="kv-grid">
           <div class="kv-key">Complainant</div>
-          <div class="kv-val">${escapeHtml(item.citizen_name)} ${item.citizen_contact ? `(${escapeHtml(item.citizen_contact)})` : ""}</div>
+          <div class="kv-val">${escapeHtml(item.citizen_name)} ${item.citizen_contact ? `<span class="badge badge-neutral" style="margin-left:6px;">Contact Verified (Protected)</span>` : ""}</div>
           ${gpsHtml}
           <div class="kv-key">SLA Target</div>
           <div class="kv-val tabular">${escapeHtml(formatSlaText(item))} &bull; Due ${new Date(item.sla_due_at).toLocaleString()}</div>
@@ -658,6 +706,11 @@
           </div>
           <div class="btn-row">
             <button type="submit" class="btn btn-primary btn-sm">Save ATR &amp; Notify Citizen</button>
+            ${
+              item.linked_duplicates_count > 0 && item.status !== "Resolved"
+                ? `<button type="button" id="btn-resolve-cluster" class="btn btn-secondary btn-sm">Resolve Primary + ${item.linked_duplicates_count} Linked Duplicate${item.linked_duplicates_count > 1 ? "s" : ""}</button>`
+                : ""
+            }
             ${
               dupMatches.length && !item.is_duplicate
                 ? `<button type="button" id="btn-link-dup" class="btn btn-secondary btn-sm">Link Duplicate (${escapeHtml(dupMatches[0].reference_id)})</button>`
@@ -726,6 +779,20 @@
         await apiJson(`/api/grievances/${item.id}/escalate`, {
           method: "POST",
           body: JSON.stringify({ reason: "Escalated to next Appellate Authority for immediate resolution." }),
+        });
+        await Promise.all([loadQueue(), loadAnalytics(), loadNotifications()]);
+      });
+    }
+
+    const clusterBtn = document.getElementById("btn-resolve-cluster");
+    if (clusterBtn) {
+      clusterBtn.addEventListener("click", async () => {
+        await apiJson(`/api/grievances/${item.id}/resolve-cluster`, {
+          method: "POST",
+          body: JSON.stringify({
+            assigned_officer: document.getElementById("edit-officer").value.trim(),
+            resolution_notes: document.getElementById("edit-notes").value.trim() || "Resolved and closed across consolidated citizen reports.",
+          }),
         });
         await Promise.all([loadQueue(), loadAnalytics(), loadNotifications()]);
       });
@@ -1428,6 +1495,31 @@
 
     document.getElementById("btn-sla-sweep").addEventListener("click", async () => {
       await apiJson("/api/dispatch/sla-sweep", { method: "POST" });
+      await Promise.all([loadQueue(), loadAnalytics(), loadNotifications()]);
+    });
+
+    document.getElementById("batch-select-all").addEventListener("change", (e) => {
+      state.selectedBatchIds.clear();
+      if (e.target.checked) {
+        state.grievances.forEach((g) => state.selectedBatchIds.add(g.id));
+      }
+      renderQueueTable();
+    });
+
+    document.getElementById("btn-batch-apply").addEventListener("click", async () => {
+      const ids = Array.from(state.selectedBatchIds);
+      if (!ids.length) return;
+      const status = document.getElementById("batch-status-select").value || null;
+      const officer = document.getElementById("batch-officer-input").value.trim() || null;
+      if (!status && !officer) return;
+      await apiJson("/api/grievances/batch", {
+        method: "POST",
+        body: JSON.stringify({ ids, status, assigned_officer: officer }),
+      });
+      state.selectedBatchIds.clear();
+      document.getElementById("batch-select-all").checked = false;
+      document.getElementById("batch-status-select").value = "";
+      document.getElementById("batch-officer-input").value = "";
       await Promise.all([loadQueue(), loadAnalytics(), loadNotifications()]);
     });
 
