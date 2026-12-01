@@ -1,0 +1,329 @@
+"""Unit and API integration tests for the Public Grievance Analysis & Resolution System."""
+
+from __future__ import annotations
+
+import io
+import os
+import tempfile
+import unittest
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.database import GrievanceRepository
+from app.main import app
+from app.nlp.languages import detect_language, normalize_for_nlp
+from app.nlp.pipeline import GrievanceNLPAnalyzer
+
+
+class TestMultilingualNLP(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.analyzer = GrievanceNLPAnalyzer()
+
+    def test_language_detection_regional_scripts(self) -> None:
+        samples = [
+            ("Water pipe burst near MG Road Ward 4", "en"),
+            ("पिछले चार दिनों से बिजली नहीं आ रही है और ट्रांसफार्मर जल गया है", "hi"),
+            ("ಇಂದಿರಾನಗರ 2ನೇ ಹಂತದಲ್ಲಿ ಕುಡಿಯುವ ನೀರು ಬರುತ್ತಿಲ್ಲ", "kn"),
+            ("அண்ணா நகர் மெயின் ரோட்டில் குப்பை அள்ளப்படாமல் துர்நாற்றம் வீசுகிறது", "ta"),
+            ("మాదాపూర్ ప్రభుత్వ ఆసుపత్రిలో డాక్టర్లు మరియు మందులు లేవు", "te"),
+            ("कोथरूड प्रभाग 18 मधील मुख्य रस्त्यावर मोठे खड्डे पडले आहेत", "mr"),
+            ("সল্টলেক রাস্তায় বড় গর্ত এবং পথবাতি বন্ধ হয়ে আছে", "bn"),
+        ]
+        for text, expected in samples:
+            code, conf, _ = detect_language(text)
+            self.assertEqual(code, expected, msg=f"Expected {expected} for: {text}")
+            self.assertGreater(conf, 0.7)
+
+    def test_cross_lingual_classification_and_ner(self) -> None:
+        # Kannada water complaint
+        kn_res = self.analyzer.analyze(
+            text="ಕಳೆದ 3 ದಿನಗಳಿಂದ ಇಂದಿರಾನಗರ 2ನೇ ಹಂತದ ವಾರ್ಡ್ 80 ರಲ್ಲಿ ಕುಡಿಯುವ ನೀರಿನ ಪೈಪ್ ಒಡೆದು ನೀರು ವ್ಯರ್ಥವಾಗುತ್ತಿದೆ.",
+            submitted_location="Indiranagar 2nd Stage, Ward 80",
+        )
+        self.assertEqual(kn_res["classification"]["category"], "Water Supply & Sewerage")
+        self.assertIn("Indiranagar", kn_res["entities"]["locations"])
+        self.assertGreaterEqual(kn_res["entities"]["max_duration_hours"], 72)
+
+        # Hindi electricity emergency near school
+        hi_res = self.analyzer.analyze(
+            text="राजेंद्र नगर वार्ड 12 में स्कूल के पास बिजली का तार टूटकर चिंगारी निकल रही है, बच्चों के लिए खतरा है!",
+            submitted_location="Rajendra Nagar, Ward 12",
+        )
+        self.assertEqual(hi_res["classification"]["category"], "Electricity & Street Lighting")
+        self.assertEqual(hi_res["sentiment_urgency"]["urgency_level"], "Critical")
+        self.assertEqual(hi_res["sentiment_urgency"]["sla_hours"], 4)
+
+    def test_cross_lingual_duplicate_detection(self) -> None:
+        existing_en = self.analyzer.analyze(
+            text="Main drinking water pipeline burst in Indiranagar 2nd Stage Ward 80 for 3 days.",
+            submitted_location="Indiranagar 2nd Stage, Ward 80",
+        )
+        existing_record = {
+            "id": 1,
+            "reference_id": "GRV-2026-0001",
+            "title": "Burst water pipe in Indiranagar 2nd Stage",
+            "description": "Main drinking water pipeline burst in Indiranagar 2nd Stage Ward 80 for 3 days.",
+            "canonical_text": existing_en["canonical_text"],
+            "entities": existing_en["entities"],
+            "category": existing_en["classification"]["category"],
+            "status": "Open",
+            "language_name": "English",
+        }
+        dup_kn = self.analyzer.analyze(
+            text="ಇಂದಿರಾನಗರ 2ನೇ ಹಂತ ವಾರ್ಡ್ 80 ರಲ್ಲಿ ಕುಡಿಯುವ ನೀರಿನ ಪೈಪ್ ಒಡೆದಿದೆ 3 ದಿನಗಳಿಂದ ನೀರು ಬರುತ್ತಿಲ್ಲ",
+            submitted_location="Indiranagar 2nd Stage, Ward 80",
+            existing_records=[existing_record],
+        )
+        self.assertTrue(len(dup_kn["duplicates"]["matches"]) >= 1)
+        self.assertEqual(dup_kn["duplicates"]["matches"][0]["reference_id"], "GRV-2026-0001")
+        self.assertGreaterEqual(dup_kn["duplicates"]["best_similarity"], 0.45)
+
+    def test_topic_modeling_corpus(self) -> None:
+        docs = [
+            {"canonical_text": "drinking water pipeline burst street leak supply", "category": "Water Supply & Sewerage"},
+            {"canonical_text": "contaminated tap water sewage smell ward", "category": "Water Supply & Sewerage"},
+            {"canonical_text": "deep potholes main road two wheeler accident repair", "category": "Roads & Public Works"},
+            {"canonical_text": "road damaged craters footpath broken", "category": "Roads & Public Works"},
+            {"canonical_text": "transformer fire electric live wire power outage", "category": "Electricity & Street Lighting"},
+            {"canonical_text": "streetlights dark power cut transformer", "category": "Electricity & Street Lighting"},
+        ]
+        topics = self.analyzer.refit_topics(docs)
+        self.assertGreaterEqual(len(topics), 2)
+        self.assertTrue(all("keywords" in t and len(t["keywords"]) > 0 for t in topics))
+
+
+class TestFastAPIEndpoints(unittest.TestCase):
+    def test_end_to_end_api_flow(self) -> None:
+        with TestClient(app) as client:
+            health = client.get("/api/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertGreaterEqual(health.json()["grievances_count"], 20)
+
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn("Public Grievance Redressal Portal", home.text)
+            self.assertIn("Citizen Helpdesk (Sahayata Desk)", home.text)
+            self.assertIn("Citizen Updates &amp; Alerts", home.text)
+            # Ensure technical ML internals & loud classes are NOT exposed in the public HTML
+            self.assertNotIn("FeatureUnion", home.text)
+            self.assertNotIn("5-Fold CV", home.text)
+            self.assertNotIn("NMF Topic Modeling", home.text)
+            self.assertNotIn("btn-saffron", home.text)
+
+            csv_res = client.get("/api/grievances/export.csv")
+            self.assertEqual(csv_res.status_code, 200)
+            self.assertIn("Reference ID,Created At,Citizen Name", csv_res.text)
+
+            drill = client.get("/api/analytics?timeframe=7d")
+            self.assertEqual(drill.status_code, 200)
+            self.assertIn("resolution_rate_pct", drill.json()["summary"])
+
+            notifs = client.get("/api/notifications")
+            self.assertEqual(notifs.status_code, 200)
+            self.assertIn("items", notifs.json())
+
+            sweep = client.post("/api/dispatch/sla-sweep")
+            self.assertEqual(sweep.status_code, 200)
+            self.assertIn("auto_escalated", sweep.json())
+
+            charter = client.get("/api/charter")
+            self.assertEqual(charter.status_code, 200)
+            self.assertEqual(len(charter.json()["departments"]), 8)
+            self.assertEqual(len(charter.json()["sla_tiers"]), 4)
+
+            track_res = client.get("/api/grievances/track/GRV-2026-0001")
+            self.assertEqual(track_res.status_code, 200)
+            self.assertEqual(track_res.json()["reference_id"], "GRV-2026-0001")
+
+            # Test image attachment upload + CV analysis + static retrieval + invalid MIME rejection
+            buf = io.BytesIO()
+            Image.new("RGB", (80, 80), color=(90, 92, 95)).save(buf, format="PNG")
+            tiny_png = buf.getvalue()
+            up_res = client.post(
+                "/api/attachments",
+                files=[("files", ("pothole_evidence.png", tiny_png, "image/png"))],
+            )
+            self.assertEqual(up_res.status_code, 200)
+            atts = up_res.json()["attachments"]
+            self.assertEqual(len(atts), 1)
+            self.assertTrue(atts[0]["url"].startswith("/uploads/"))
+            self.assertIn("dhash", atts[0])
+            self.assertEqual(atts[0]["suggested_category"], "Roads & Public Works")
+
+            # Verify preview includes image consistency check
+            prev_img = client.post(
+                "/api/grievances/preview",
+                json={
+                    "title": "Deep pothole",
+                    "description": "Large pothole on main road causing traffic hazard",
+                    "attachments": atts,
+                },
+            )
+            self.assertEqual(prev_img.status_code, 200)
+            self.assertIn("image_verification", prev_img.json())
+            self.assertIn("Roads & Public Works", prev_img.json()["image_verification"]["consistency_note"])
+
+            fetched_img = client.get(atts[0]["url"])
+            self.assertEqual(fetched_img.status_code, 200)
+
+            bad_up = client.post(
+                "/api/attachments",
+                files=[("files", ("script.txt", b"hello", "text/plain"))],
+            )
+            self.assertEqual(bad_up.status_code, 400)
+
+            # Test Helpdesk Chatbot: Reference ID lookup, SLA query, and multilingual issue routing
+            chat_status = client.post("/api/helpdesk/chat", json={"message": "Status of GRV-2026-0001"})
+            self.assertEqual(chat_status.status_code, 200)
+            self.assertEqual(chat_status.json()["intent"], "status_lookup")
+            self.assertIn("GRV-2026-0001", chat_status.json()["reply"])
+
+            chat_sla = client.post("/api/helpdesk/chat", json={"message": "What are the SLA timelines?"})
+            self.assertEqual(chat_sla.status_code, 200)
+            self.assertEqual(chat_sla.json()["intent"], "sla_policy")
+
+            chat_issue = client.post(
+                "/api/helpdesk/chat",
+                json={"message": "राजेंद्र नगर में बिजली नहीं आ रही है और ट्रांसफार्मर जल गया है"},
+            )
+            self.assertEqual(chat_issue.status_code, 200)
+            self.assertEqual(chat_issue.json()["intent"], "issue_pre_triage")
+            self.assertEqual(chat_issue.json()["reply_language"], "hi")
+            self.assertIn("Electricity", chat_issue.json()["reply"])
+
+            chat_kn = client.post(
+                "/api/helpdesk/chat",
+                json={"message": "GRV-2026-0001", "ui_language": "kn"},
+            )
+            self.assertEqual(chat_kn.status_code, 200)
+            self.assertEqual(chat_kn.json()["reply_language"], "kn")
+            self.assertIn("ಲೈವ್ ದೂರು ಸ್ಥಿತಿ", chat_kn.json()["reply"])
+            self.assertEqual(chat_kn.json()["active_reference_id"], "GRV-2026-0001")
+
+            # Test stateful follow-up and locality search in chatbot
+            chat_followup = client.post(
+                "/api/helpdesk/chat",
+                json={"message": "Who is the officer assigned?", "last_reference_id": "GRV-2026-0001"},
+            )
+            self.assertEqual(chat_followup.status_code, 200)
+            self.assertEqual(chat_followup.json()["intent"], "status_lookup")
+
+            chat_search = client.post(
+                "/api/helpdesk/chat",
+                json={"message": "find Indiranagar"},
+            )
+            self.assertEqual(chat_search.status_code, 200)
+            self.assertEqual(chat_search.json()["intent"], "search_results")
+
+            # Test auto-dispatch & notification generation via POST /api/grievances
+            post_grv = client.post(
+                "/api/grievances",
+                json={
+                    "citizen_name": "Kiran Rao",
+                    "citizen_contact": "+91-99887-76655",
+                    "title": "Live electric wire sparking on road",
+                    "description": "High tension live wire snapped and sparking outside school gate in Rajendra Nagar Ward 12!",
+                    "submitted_location": "Rajendra Nagar, Ward 12",
+                },
+            )
+            self.assertEqual(post_grv.status_code, 201)
+            created_json = post_grv.json()
+            self.assertEqual(created_json["status"], "In Progress")
+            self.assertTrue(len(created_json["assigned_officer"]) > 0)
+            self.assertGreaterEqual(len(created_json["notifications"]), 1)
+
+            # Test GPS proximity duplicate detection
+            gps_analyzer = GrievanceNLPAnalyzer()
+            gps_a = gps_analyzer.analyze(
+                text="Streetlight pole damaged on corner lane",
+                gps_latitude=12.97160,
+                gps_longitude=77.59460,
+            )
+            rec_a = {
+                "id": 99,
+                "reference_id": "GRV-2026-0099",
+                "title": "Damaged streetlight pole",
+                "description": "Streetlight pole damaged on corner lane",
+                "canonical_text": gps_a["canonical_text"],
+                "entities": gps_a["entities"],
+                "category": gps_a["classification"]["category"],
+                "status": "Open",
+                "language_name": "English",
+                "gps_latitude": 12.97162,
+                "gps_longitude": 77.59462,
+            }
+            gps_b = gps_analyzer.analyze(
+                text="ಬೀದಿ ದೀಪದ ಕಂಬ ಮುರಿದಿದೆ",
+                gps_latitude=12.97161,
+                gps_longitude=77.59461,
+                existing_records=[rec_a],
+            )
+            self.assertTrue(len(gps_b["duplicates"]["matches"]) >= 1)
+            self.assertLessEqual(gps_b["duplicates"]["matches"][0]["distance_meters"], 15)
+
+            analytics = client.get("/api/analytics")
+            self.assertEqual(analytics.status_code, 200)
+            a_json = analytics.json()
+            self.assertGreaterEqual(len(a_json["topics"]), 3)
+            self.assertGreaterEqual(a_json["summary"]["regional_language_count"], 6)
+
+            preview = client.post(
+                "/api/grievances/preview",
+                json={
+                    "title": "Garbage overflow",
+                    "description": "Garbage has not been collected for 5 days in Gandhi Nagar Ward 9, foul smell and mosquitoes.",
+                    "submitted_location": "Gandhi Nagar, Ward 9",
+                },
+            )
+            self.assertEqual(preview.status_code, 200)
+            p_json = preview.json()
+            self.assertEqual(p_json["classification"]["category"], "Sanitation & Solid Waste")
+
+            # Create and update grievance in an isolated repository test as well
+            with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+                repo = GrievanceRepository(db_path=tmp.name)
+                analyzer = GrievanceNLPAnalyzer()
+                analysis = analyzer.analyze(
+                    text="Streetlights are off in Salt Lake Sector 3 for 6 days",
+                    submitted_location="Salt Lake Sector 3",
+                )
+                created = repo.create_grievance(
+                    payload={
+                        "citizen_name": "Test Citizen",
+                        "citizen_contact": "9876543210",
+                        "title": "Streetlights out",
+                        "description": "Streetlights are off in Salt Lake Sector 3 for 6 days",
+                        "submitted_location": "Salt Lake Sector 3",
+                        "attachments": atts,
+                    },
+                    analysis=analysis,
+                )
+                self.assertEqual(created["status"], "Open")
+                self.assertEqual(len(created["attachments"]), 1)
+                self.assertGreaterEqual(len(created["history"]), 1)
+
+                updated = repo.update_grievance(created["id"], {"status": "Resolved", "assigned_officer": "Eng. Roy"})
+                self.assertIsNotNone(updated)
+                self.assertEqual(updated["status"], "Resolved")
+                self.assertGreaterEqual(len(updated["history"]), 2)
+
+                # Test citizen dissatisfaction reopening & escalating
+                reopened = repo.update_grievance(
+                    created["id"],
+                    {
+                        "citizen_rating": 1,
+                        "citizen_feedback": "Light still not working",
+                        "status": "Open",
+                        "escalated": 1,
+                        "escalation_level": 1,
+                    },
+                    actor="Test Citizen",
+                )
+                self.assertEqual(reopened["status"], "Open")
+                self.assertEqual(reopened["escalation_level"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Public Grievance Redressal Portal — Official Municipal Portal</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Official Accessibility & Utility Bar -->
+  <div class="gov-utility-bar">
+    <div class="gov-utility-inner">
+      <div class="gov-utility-left">
+        <span><strong>DIRECTORATE OF PUBLIC GRIEVANCES</strong></span>
+        <span>|</span>
+        <span data-i18n="govBanner">Public Grievance Redressal &amp; Municipal Services Portal</span>
+      </div>
+      <div class="gov-utility-right">
+        <a href="#main-content" class="skip-link">Skip to Main Content</a>
+        <div class="a11y-links" aria-label="Accessibility controls">
+          <button type="button" class="a11y-btn" id="btn-tts" title="Read page summary aloud">Listen</button>
+          <button type="button" class="a11y-btn" id="btn-font-dec" title="Decrease font size">A-</button>
+          <button type="button" class="a11y-btn" id="btn-font-reset" title="Reset font size">A</button>
+          <button type="button" class="a11y-btn" id="btn-font-inc" title="Increase font size">A+</button>
+        </div>
+        <button type="button" class="notif-top-btn" id="btn-open-updates">
+          Citizen Updates (<span id="notif-badge-count" class="tabular">0</span>)
+        </button>
+        <div class="lang-switcher-wrap">
+          <label for="ui-lang-select">Language:</label>
+          <select id="ui-lang-select" class="lang-select" aria-label="Select interface language">
+            <option value="en">English</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="kn">ಕನ್ನಡ (Kannada)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="mr">मराठी (Marathi)</option>
+            <option value="bn">বাংলা (Bengali)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Official White Masthead -->
+  <header class="portal-masthead">
+    <div class="portal-masthead-inner">
+      <div class="brand-identity">
+        <svg class="civic-seal" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <circle cx="30" cy="30" r="28" fill="#F9FAFB" stroke="#162436" stroke-width="2" />
+          <circle cx="30" cy="30" r="23" stroke="#7C6A3E" stroke-width="1" />
+          <path d="M16 23L30 14L44 23H16Z" fill="#1D3557" />
+          <rect x="18" y="25" width="4" height="14" fill="#162436" />
+          <rect x="28" y="25" width="4" height="14" fill="#162436" />
+          <rect x="38" y="25" width="4" height="14" fill="#162436" />
+          <rect x="15" y="40" width="30" height="3" fill="#7C6A3E" />
+          <circle cx="30" cy="19" r="2" fill="#7C6A3E" />
+        </svg>
+        <div>
+          <div class="dept-supertitle">Ministry &amp; Municipal Administration &bull; Integrated Public Grievance Portal</div>
+          <h1 class="brand-title" data-i18n="portalTitle">Public Grievance Redressal Portal</h1>
+          <p class="brand-subtitle" data-i18n="portalSubtitle">Centralized Citizen Complaint Registration, Department Dispatch &amp; SLA Tracking</p>
+        </div>
+      </div>
+
+      <div class="masthead-right">
+        <div class="helpline-box">
+          <div class="helpline-lbl">24x7 Citizen Helpline</div>
+          <div class="helpline-num tabular">1902 / 1533</div>
+        </div>
+        <button type="button" class="btn btn-primary" id="btn-hero-lodge">+ Lodge Grievance</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Official Solid Navy Navigation Bar -->
+  <nav class="gov-navbar" role="tablist" aria-label="Portal sections">
+    <div class="gov-navbar-inner">
+      <button class="nav-tab active" data-tab="analytics" data-i18n="navAnalytics">Statistics &amp; Reports</button>
+      <button class="nav-tab" data-tab="queue" data-i18n="navQueue">Grievance Register &amp; Dispatch</button>
+      <button class="nav-tab" data-tab="intake" data-i18n="navIntake">Lodge a Grievance</button>
+      <button class="nav-tab" data-tab="updates">Citizen Updates &amp; Alerts</button>
+      <button class="nav-tab" data-tab="charter" data-i18n="navCharter">Citizen Charter &amp; Helplines</button>
+    </div>
+  </nav>
+
+  <!-- Advisory Strip + Quick Reference Tracker -->
+  <div class="notice-strip">
+    <div class="notice-strip-inner">
+      <div class="notice-left">
+        <span class="notice-badge">Advisory</span>
+        <span>Complaints are classified in real time, auto-assigned to department duty officers, and tracked with live citizen notifications across 7 languages.</span>
+      </div>
+      <form class="quick-track-form" id="quick-track-form">
+        <input id="quick-track-input" type="text" placeholder="Track Ref ID (GRV-2026-0001)" aria-label="Track grievance by Reference ID" />
+        <button type="submit" class="btn btn-primary btn-sm">Track Status</button>
+      </form>
+    </div>
+  </div>
+
+  <main id="main-content" class="main-container">
+    <!-- TAB 1: STATISTICS & REPORTS -->
+    <section id="view-analytics" class="view-section active">
+      <div class="filter-toolbar" style="justify-content:space-between;">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <strong style="color:var(--gov-dark);">Statistics Filter:</strong>
+          <select id="stats-filter-dept" class="form-control">
+            <option value="All">All Departments (8)</option>
+          </select>
+          <select id="stats-filter-tf" class="form-control">
+            <option value="all">All Time</option>
+            <option value="7d">Last 7 Days</option>
+            <option value="24h">Last 24 Hours</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a id="btn-export-stats-csv" href="/api/grievances/export.csv" class="btn btn-secondary btn-sm">Export Register (CSV)</a>
+        </div>
+      </div>
+
+      <!-- 5 Sober Official Summary Cards -->
+      <div class="kpi-grid" id="analytics-kpis"></div>
+
+      <div class="analytics-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Grievance Status Distribution</h2>
+          </div>
+          <div class="panel-body" id="chart-status-donut"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Department Workload (Resolved vs Pending)</h2>
+          </div>
+          <div class="panel-body" id="chart-departments"></div>
+        </div>
+      </div>
+
+      <!-- Department Scorecard Table -->
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-header">
+          <h2 class="panel-title">Department-Wise Redressal Performance Scorecard</h2>
+          <span style="font-size:12px;color:var(--text-muted);">Select a department row to inspect its register</span>
+        </div>
+        <div class="table-wrap" id="dept-scorecard-table"></div>
+      </div>
+
+      <div class="analytics-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Recurring Civic Issue Clusters &amp; Languages</h2>
+          </div>
+          <div class="panel-body" id="topics-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Ward / Locality Hotspots &amp; Consolidated Reports</h2>
+          </div>
+          <div class="panel-body" id="hotspots-dups"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: GRIEVANCE REGISTER & DISPATCH -->
+    <section id="view-queue" class="view-section">
+      <div class="filter-toolbar">
+        <input id="filter-search" type="search" class="form-control search-input" placeholder="Search Ref ID, locality, citizen, or keywords..." />
+        <select id="filter-dept" class="form-control">
+          <option value="All">All Departments</option>
+        </select>
+        <select id="filter-urgency" class="form-control">
+          <option value="All">All Priorities</option>
+          <option value="Critical">Critical (4h SLA)</option>
+          <option value="High">High (24h SLA)</option>
+          <option value="Medium">Medium (72h SLA)</option>
+          <option value="Low">Low (120h SLA)</option>
+        </select>
+        <select id="filter-status" class="form-control">
+          <option value="All">All Statuses</option>
+          <option value="Open">Open</option>
+          <option value="Assigned">Assigned</option>
+          <option value="In Progress">In Progress</option>
+          <option value="Resolved">Resolved</option>
+        </select>
+        <select id="filter-lang" class="form-control">
+          <option value="All">All Languages</option>
+          <option value="en">English</option>
+          <option value="hi">Hindi (हिन्दी)</option>
+          <option value="kn">Kannada (ಕನ್ನಡ)</option>
+          <option value="ta">Tamil (தமிழ்)</option>
+          <option value="te">Telugu (తెలుగు)</option>
+          <option value="mr">Marathi (मराठी)</option>
+          <option value="bn">Bengali (বাংলা)</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer;">
+          <input type="checkbox" id="filter-dups" /> Duplicates
+        </label>
+        <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer;">
+          <input type="checkbox" id="filter-breached" /> SLA Overdue
+        </label>
+        <button type="button" id="btn-sla-sweep" class="btn btn-secondary btn-sm" title="Escalate all overdue open grievances to Level 1 Appellate Authority">Run SLA Escalation</button>
+        <a id="btn-export-queue-csv" href="/api/grievances/export.csv" class="btn btn-secondary btn-sm">Export CSV</a>
+        <button class="btn btn-primary btn-sm" id="btn-go-intake">+ Lodge Grievance</button>
+      </div>
+
+      <div class="triage-layout">
+        <!-- Left: Prioritized Grievance Table -->
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Official Grievance Register (<span id="queue-count" class="tabular">0</span>)</h2>
+            <span style="font-size:12px;color:var(--text-muted);">Sorted by Escalation &amp; SLA Urgency</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Reference &amp; Lang</th>
+                  <th>Grievance &amp; Location</th>
+                  <th>Assigned Department</th>
+                  <th>Priority &amp; SLA</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="queue-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right: Selected Grievance Record, ATR Timeline & Dispatch -->
+        <div class="panel" id="detail-panel">
+          <div class="panel-header">
+            <h2 class="panel-title" id="detail-heading">Record Docket &amp; Action Taken History</h2>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span id="detail-ref-badge" class="badge badge-neutral tabular">Select a record</span>
+              <button type="button" id="btn-print-docket" class="btn btn-secondary btn-sm">Print Docket</button>
+            </div>
+          </div>
+          <div class="panel-body" id="detail-body">
+            <div class="empty-state">Select a grievance from the register to inspect its full docket, photographic evidence, GPS location, Action Taken History timeline, and update dispatch status.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CITIZEN MULTILINGUAL INTAKE (WITH REAL-TIME TEXT + IMAGE CLASSIFICATION) -->
+    <section id="view-intake" class="view-section">
+      <div class="two-col-layout">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title" data-i18n="intakeHeading">Citizen Grievance Submission</h2>
+            <span class="badge badge-neutral">Official Form PGR-01</span>
+          </div>
+          <div class="panel-body">
+            <p style="margin-top:0;color:var(--text-secondary);font-size:13px;" data-i18n="intakeSubheading">
+              Submit a public service complaint in English or any supported regional language. Your text and site photos are verified during registration so your grievance reaches the right department immediately.
+            </p>
+
+            <div id="intake-alert"></div>
+
+            <form id="intake-form">
+              <div class="form-section-box">
+                <h3 class="form-section-legend" data-i18n="secComplainant">Section A — Complainant Identification</h3>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label" for="inp-name" data-i18n="lblCitizenName">Complainant Full Name *</label>
+                    <input id="inp-name" class="form-control" required minlength="2" placeholder="e.g., Ramesh Kulkarni" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="inp-contact" data-i18n="lblContact">Phone Number or Email (For Status Alerts)</label>
+                    <input id="inp-contact" class="form-control" placeholder="e.g., +91-98450-12345" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-section-box">
+                <h3 class="form-section-legend" data-i18n="secLocationDesc">Section B — Grievance Location, GPS &amp; Description</h3>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label" for="inp-location" data-i18n="lblLocation">Ward / Locality / Landmark</label>
+                    <input id="inp-location" class="form-control" placeholder="e.g., Indiranagar 2nd Stage, Ward 80" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="inp-title" data-i18n="lblTitle">Brief Subject (Optional)</label>
+                    <input id="inp-title" class="form-control" placeholder="e.g., Broken drinking water pipe flooding street" />
+                  </div>
+                </div>
+
+                <!-- Optional GPS Capture Control -->
+                <div class="gps-bar">
+                  <button type="button" id="btn-capture-gps" class="btn btn-secondary btn-sm" data-i18n="btnUseGps">Use Current GPS Location</button>
+                  <button type="button" id="btn-clear-gps" class="btn btn-secondary btn-sm" style="display:none;" data-i18n="btnClearGps">Clear GPS</button>
+                  <span id="gps-status-text" class="gps-status" data-i18n="gpsOptionalHint">Optional: Share device GPS coordinates (or upload a geotagged photo) for exact site dispatch.</span>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="inp-description" data-i18n="lblDescription">Detailed Description of the Issue *</label>
+                  <textarea id="inp-description" class="form-control" required minlength="10" placeholder="Describe what happened, exact location/ward, how long the issue has persisted, and any safety hazards..."></textarea>
+                </div>
+              </div>
+
+              <div class="form-section-box">
+                <h3 class="form-section-legend" data-i18n="secEvidence">Section C — Photographic Evidence (Optional, Max 4 Images)</h3>
+                <div class="upload-box">
+                  <label class="form-label" for="inp-images" data-i18n="lblAttachments">Attach Site Photos (JPEG, PNG, WebP — max 5 MB each)</label>
+                  <input id="inp-images" type="file" class="form-control" accept="image/jpeg,image/png,image/webp,image/gif" multiple />
+                  <div class="upload-help">Photos are automatically checked for clarity, camera GPS metadata, duplicate evidence, and alignment with the selected department.</div>
+                  <div id="intake-attachments-preview" class="attachment-grid"></div>
+                </div>
+              </div>
+
+              <div class="btn-row">
+                <button type="button" id="btn-preview-intake" class="btn btn-secondary" data-i18n="btnPreview">Verify Department &amp; Similar Reports</button>
+                <button type="submit" id="btn-submit-intake" class="btn btn-primary" data-i18n="btnSubmit">Submit &amp; Auto-Dispatch Grievance</button>
+              </div>
+            </form>
+
+            <div class="sample-bar">
+              <div class="sample-bar-title" data-i18n="sampleHeading">Regional Language Examples (Click to Load):</div>
+              <div class="sample-chips" id="sample-chips"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title" data-i18n="previewHeading">Live Classification, Photo Check &amp; Duplicate Verification</h2>
+          </div>
+          <div class="panel-body" id="intake-preview-body">
+            <div class="empty-state" data-i18n="previewEmpty">
+              Begin typing your grievance or upload a site photo on the left. The portal will automatically identify the responsible department, priority SLA, image verification status, and any existing complaints in the same area.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CITIZEN UPDATES & NOTIFICATIONS INBOX -->
+    <section id="view-updates" class="view-section">
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Citizen Grievance Updates &amp; SMS/Portal Alert Log</h2>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input id="notif-filter-input" type="text" class="form-control" style="width:230px;padding:5px 9px;font-size:12.5px;" placeholder="Filter by Ref ID, name, or phone..." />
+            <button type="button" id="btn-notif-filter" class="btn btn-secondary btn-sm">Filter Updates</button>
+            <button type="button" id="btn-notif-mark-all" class="btn btn-primary btn-sm">Mark All Read</button>
+          </div>
+        </div>
+        <div class="panel-body" id="notifications-list-body">
+          <div class="empty-state">Loading updates...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CITIZEN CHARTER & HELPLINES -->
+    <section id="view-charter" class="view-section">
+      <div class="two-col-layout">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Official Citizen Charter &amp; Appellate Escalation Hierarchy</h2>
+          </div>
+          <div class="panel-body" id="charter-sla-body"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Municipal Department Directory &amp; Appellate Authorities</h2>
+          </div>
+          <div class="panel-body" id="charter-dept-body"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Official Government Footer -->
+  <footer class="gov-footer">
+    <div class="gov-footer-inner">
+      <div>
+        <strong>Directorate of Public Grievances &amp; Municipal Administration</strong><br />
+        <span>Citizen Charter &bull; Central Toll-Free Helpline: 1902 / 1533 &bull; Multilingual Support: English, हिन्दी, ಕನ್ನಡ, தமிழ், తెలుగు, मराठी, বাংলা</span>
+      </div>
+      <div style="text-align:right;">
+        <span>Official Public Grievance Redressal Portal</span><br />
+        <span style="color:#94a3b8;">Every grievance is tracked with Action Taken History, live notifications, and Appellate Escalation.</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Built-in Citizen Helpdesk / Sahayata Desk Widget -->
+  <button type="button" class="helpdesk-launcher" id="helpdesk-launcher" aria-expanded="false" aria-controls="helpdesk-drawer">
+    <span data-i18n="helpdeskBtn">Citizen Helpdesk (Sahayata)</span>
+  </button>
+
+  <aside class="helpdesk-drawer" id="helpdesk-drawer" aria-label="Citizen Helpdesk Assistant">
+    <div class="helpdesk-head">
+      <div>
+        <div class="helpdesk-title" data-i18n="helpdeskTitle">Citizen Helpdesk (Sahayata Desk)</div>
+        <div class="helpdesk-sub" data-i18n="helpdeskSub">Status Lookup &bull; Escalation &bull; Routing Guidance</div>
+      </div>
+      <button type="button" class="helpdesk-close" id="helpdesk-close" aria-label="Close helpdesk">&times;</button>
+    </div>
+
+    <div class="helpdesk-quick-bar">
+      <button type="button" class="helpdesk-quick-btn" data-q-key="status" data-i18n="quickStatus">Status: GRV-2026-0001</button>
+      <button type="button" class="helpdesk-quick-btn" data-q-key="sla" data-i18n="quickSla">SLA Timelines</button>
+      <button type="button" class="helpdesk-quick-btn" data-q-key="helplines" data-i18n="quickHelplines">Helplines</button>
+      <button type="button" class="helpdesk-quick-btn" data-q-key="guide" data-i18n="quickGuide">Photos &amp; GPS Guide</button>
+    </div>
+
+    <div class="helpdesk-messages" id="helpdesk-messages"></div>
+
+    <form class="helpdesk-form" id="helpdesk-form">
+      <input id="helpdesk-input" type="text" placeholder="Enter Ref ID, phone, locality, or ask in your language..." autocomplete="off" />
+      <button type="submit" class="btn btn-primary btn-sm" data-i18n="helpdeskSend">Send</button>
+    </form>
+  </aside>
+
+  <!-- Evidence Image Lightbox Modal -->
+  <div class="image-modal" id="image-modal" role="dialog" aria-modal="true" aria-label="Photographic evidence preview">
+    <div class="image-modal-card">
+      <div class="image-modal-head">
+        <span id="image-modal-title" style="font-size:13px;font-weight:600;">Photographic Evidence</span>
+        <button type="button" class="helpdesk-close" id="image-modal-close" aria-label="Close image preview">&times;</button>
+      </div>
+      <div class="image-modal-body">
+        <img id="image-modal-img" src="" alt="Submitted grievance evidence" />
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/i18n.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
