@@ -137,32 +137,33 @@ CIVIC_LEXICON: Dict[str, str] = {
 
     # --- Public Health & Hospitals ---
     "अस्पताल": "hospital", "दवा": "medicine", "डॉक्टर": "doctor", "एम्बुलेंस": "ambulance", "बीमारी": "disease illness", "डेंगू": "dengue", "मलेरिया": "malaria",
-    "रुग्णालय": "hospital", "औषधे": "medicine",
-    "ರುಗ್ಣಾಲಯ": "hospital", "ಆಸ್ಪತ್ರೆ": "hospital", "ಔಷಧಿ": "medicine", "ವೈದ್ಯರು": "doctor", "ಆಂಬ್ಯುಲೆನ್ಸ್": "ambulance", "ರೋಗ": "disease",
-    "மருத்துவமனை": "hospital", "மருந்து": "medicine", "மருத்துவர்": "doctor", "ஆம்புலன்ஸ்": "ambulance",
-    "ఆసుపత్రి": "hospital", "మందులు": "medicine", "డాక్టర్": "doctor", "అంబులెన్స్": "ambulance",
-    "হাসপাতাল": "hospital", "ওষুধ": "medicine", "ডাক্তার": "doctor", "অ্যাম্বুলেন্স": "ambulance",
+    "टीकाकरण": "vaccination vaccine", "खून": "blood bank", "जांच": "lab test", "दवाइयां": "medicine",
+    "रुग्णालय": "hospital", "औषधे": "medicine", "लसीकरण": "vaccination",
+    "ರುಗ್ಣಾಲಯ": "hospital", "ಆಸ್ಪತ್ರೆ": "hospital", "ಔಷಧಿ": "medicine", "ವೈದ್ಯರು": "doctor", "ಆಂಬ್ಯುಲೆನ್ಸ್": "ambulance", "ರೋಗ": "disease", "ಲಸಿಕೆ": "vaccination", "ಡೆಂಗ್ಯೂ": "dengue",
+    "மருத்துவமனை": "hospital", "மருந்து": "medicine", "மருத்துவர்": "doctor", "ஆம்புலன்ஸ்": "ambulance", "தடுப்பூசி": "vaccination", "டெங்கு": "dengue",
+    "ఆసుపత్రి": "hospital", "మందులు": "medicine", "డాక్టర్": "doctor", "అంబులెన్స్": "ambulance", "టీకా": "vaccination", "డెంగ్యూ": "dengue",
+    "হাসপাতাল": "hospital", "ওষুধ": "medicine", "ডাক্তার": "doctor", "অ্যাম্বুলেন্স": "ambulance", "টিকা": "vaccination", "ডেঙ্গু": "dengue",
 
     # --- Public Transport & Traffic ---
-    "बस": "bus", "ट्रैफिक": "traffic", "जाम": "traffic jam", "सिग्नल": "traffic signal", "ऑटो": "auto", "स्टेशन": "station", "पार्किंग": "parking", "ट्रॅफिक": "traffic",
-    "ಬಸ್": "bus", "ಟ್ರಾಫಿಕ್": "traffic", "ಸಿಗ್ನಲ್": "traffic signal", "ನಿಲ್ದಾಣ": "bus stop station",
-    "பேருந்து": "bus", "போக்குவரத்து": "traffic", "சிக்னல்": "signal",
-    "బస్సు": "bus", "ట్రాఫిక్": "traffic", "సిగ్నల్": "signal",
-    "বাস": "bus", "যানজট": "traffic jam", "সিগন্যাল": "signal",
+    "बस": "bus", "ट्रैफिक": "traffic", "जाम": "traffic jam", "सिग्नल": "traffic signal", "ऑटो": "auto rickshaw", "स्टेशन": "station", "पार्किंग": "parking", "ट्रॅफिक": "traffic", "जेब्रा क्रॉसिंग": "zebra crossing", "बस स्टॉप": "bus stop",
+    "ಬಸ್": "bus", "ಟ್ರಾಫಿಕ್": "traffic", "ಸಿಗ್ನಲ್": "traffic signal", "ನಿಲ್ದಾಣ": "bus stop station", "ಆಟೋ": "auto rickshaw", "ಪಾರ್ಕಿಂಗ್": "parking",
+    "பேருந்து": "bus", "போக்குவரத்து": "traffic", "சிக்னல்": "signal", "ஆட்டோ": "auto rickshaw", "நிறுத்தம்": "bus stop",
+    "బస్సు": "bus", "ట్రాఫిక్": "traffic", "సిగ్నల్": "signal", "ఆటో": "auto rickshaw", "స్టాప్": "bus stop",
+    "বাস": "bus", "যানজট": "traffic jam", "সিগন্যাল": "signal", "অটো": "auto rickshaw", "বাস স্টপ": "bus stop",
 
     # --- Public Safety, Police & Law/Order ---
-    "पुलिस": "police", "पोलिस": "police", "चोरी": "theft", "अपराध": "crime", "सुरक्षा": "safety security", "छेड़छाड़": "harassment", "अवैध": "illegal", "अतिक्रमण": "encroachment",
-    "ಪೊಲೀಸ್": "police", "ಕಳ್ಳತನ": "theft", "ಭದ್ರತೆ": "security safety", "ಅಕ್ರಮ": "illegal", "ಒತ್ತುವರಿ": "encroachment",
-    "காவல்துறை": "police", "திருட்டு": "theft", "பாதுகாப்பு": "safety", "ஆக்கிரமிப்பு": "encroachment",
-    "పోలీసు": "police", "దొంగతనం": "theft", "భద్రత": "safety", "ఆక్రమణ": "encroachment",
-    "পুলিশ": "police", "চুরি": "theft", "নিরাপত্তা": "safety", "অবৈধ": "illegal",
+    "पुलिस": "police", "पोलिस": "police", "चोरी": "theft", "अपराध": "crime", "सुरक्षा": "safety security", "छेड़छाड़": "harassment", "अवैध": "illegal", "अतिक्रमण": "encroachment", "गश्त": "police patrol", "लाउडस्पीकर": "loudspeaker noise", "शोर": "noise", "सीसीटीवी": "cctv camera", "आवारा कुत्ते": "stray dogs",
+    "ಪೊಲೀಸ್": "police", "ಕಳ್ಳತನ": "theft", "ಭದ್ರತೆ": "security safety", "ಅಕ್ರಮ": "illegal", "ಒತ್ತುವರಿ": "encroachment", "ಗಸ್ತು": "police patrol", "ಸಿಸಿಟಿವಿ": "cctv camera", "ನಾಯಿ": "stray dogs",
+    "காவல்துறை": "police", "திருட்டு": "theft", "பாதுகாப்பு": "safety", "ஆக்கிரமிப்பு": "encroachment", "ரோந்து": "police patrol", "சிசிடிவி": "cctv camera",
+    "పోలీసు": "police", "దొంగతనం": "theft", "భద్రత": "safety", "ఆక్రమణ": "encroachment", "గస్తీ": "police patrol", "సిసిటివి": "cctv camera",
+    "পুলিশ": "police", "চুরি": "theft", "নিরাপত্তা": "safety", "অবৈধ": "illegal", "দখল": "encroachment", "টহল": "police patrol", "সিসিটিভি": "cctv camera",
 
     # --- Revenue, Ration, Governance & Corruption ---
-    "रिश्वत": "bribe corruption", "भ्रष्टाचार": "corruption", "राशन": "ration pds", "रेशन": "ration pds", "लाच": "bribe corruption", "दाखला": "certificate", "दाखल्यासाठी": "certificate", "धान्य": "ration grain", "प्रमाणपत्र": "certificate", "लाइसेंस": "license", "पेंशन": "pension",
-    "ಲಂಚ": "bribe corruption", "ಭ್ರಷ್ಟಾಚಾರ": "corruption", "ಪಡಿತರ": "ration", "ಪ್ರಮಾಣಪತ್ರ": "certificate", "ಪಿಂಚಣಿ": "pension",
-    "லஞ்சம்": "bribe corruption", "ஊழல்": "corruption", "ரேஷன்": "ration", "சான்றிதழ்": "certificate",
-    "లంచం": "bribe corruption", "అవినీతి": "corruption", "రేషన్": "ration", "సర్టిఫికెట్": "certificate",
-    "ঘুষ": "bribe corruption", "দুর্নীতি": "corruption", "রেশন": "ration", "সার্টিফিকেট": "certificate",
+    "रिश्वत": "bribe corruption", "भ्रष्टाचार": "corruption", "राशन": "ration pds", "रेशन": "ration pds", "लाच": "bribe corruption", "दाखला": "certificate", "दाखल्यासाठी": "certificate", "धान्य": "ration grain", "प्रमाणपत्र": "certificate", "लाइसेंस": "license", "पेंशन": "pension", "संपत्ति कर": "property tax", "टैक्स": "tax", "खसरा": "land record", "जन्म": "birth", "मृत्यु": "death",
+    "ಲಂಚ": "bribe corruption", "ಭ್ರಷ್ಟಾಚಾರ": "corruption", "ಪಡಿತರ": "ration", "ಪ್ರಮಾಣಪತ್ರ": "certificate", "ಪಿಂಚಣಿ": "pension", "ತೆರಿಗೆ": "tax", "ಖಾತಾ": "land record", "ಪರವಾನಗಿ": "license",
+    "லஞ்சம்": "bribe corruption", "ஊழல்": "corruption", "ரேஷன்": "ration", "சான்றிதழ்": "certificate", "ஓய்வூதியம்": "pension", "வரி": "tax",
+    "లంచం": "bribe corruption", "అవినీతి": "corruption", "రేషన్": "ration", "సర్టిఫికెట్": "certificate", "పెన్షన్": "pension", "పన్ను": "tax",
+    "ঘুষ": "bribe corruption", "দুর্নীতি": "corruption", "রেশন": "ration", "সার্টিফিকেট": "certificate", "পেনশন": "pension", "কর": "tax",
 
     # --- Education & Schools ---
     "स्कूल": "school", "विद्यालय": "school", "शिक्षक": "teacher", "छात्र": "student", "शौचालय": "toilet", "शाळा": "school",

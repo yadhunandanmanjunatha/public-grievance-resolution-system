@@ -93,6 +93,36 @@ class TestMultilingualNLP(unittest.TestCase):
         self.assertGreaterEqual(len(topics), 2)
         self.assertTrue(all("keywords" in t and len(t["keywords"]) > 0 for t in topics))
 
+    def test_classifier_accuracy_above_95_and_unseen_holdout(self) -> None:
+        self.assertGreaterEqual(self.analyzer.classifier.cv_accuracy_, 0.95)
+        self.assertGreaterEqual(self.analyzer.classifier.cv_f1_macro_, 0.95)
+
+        unseen_cases = [
+            ("Foul yellow water coming through household taps near Malleswaram 8th Cross", "Water Supply & Sewerage"),
+            ("ನಮ್ಮ ಬಡಾವಣೆಯಲ್ಲಿ ಮೂರು ದಿನಗಳಿಂದ ಕುಡಿಯುವ ನೀರಿನ ಪೂರೈಕೆ ಸಂಪೂರ್ಣ ಸ್ಥಗಿತಗೊಂಡಿದೆ", "Water Supply & Sewerage"),
+            ("Severe potholes along Koramangala 80 Feet Road causing bikers to skid daily", "Roads & Public Works"),
+            ("बाजार के मुख्य रास्ते पर बड़ा गड्ढा है और फुटपाथ टूटा हुआ है", "Roads & Public Works"),
+            ("Feeder trip and dangling snapped power cable near school compound causing sparks", "Electricity & Street Lighting"),
+            ("எங்கள் தெருவில் மின்மாற்றி பழுதாகி இரவு முழுவதும் மின்சாரம் இல்லை", "Electricity & Street Lighting"),
+            ("Overflowing municipal garbage bins and choked stormwater drain behind vegetable mandi", "Sanitation & Solid Waste"),
+            ("রাস্তার ধারে আবর্জনা জমে দুর্গন্ধ ছড়াচ্ছে ও মশার উপদ্রব বেড়েছে", "Sanitation & Solid Waste"),
+            ("Ward Primary Health Centre out of insulin vials and dengue fever testing kits", "Public Health & Hospitals"),
+            ("सरकारी अस्पताल की इमरजेंसी में डॉक्टर और एंबुलेंस उपलब्ध नहीं हैं", "Public Health & Hospitals"),
+            ("Traffic signal stuck on red at Silk Board junction with missing BMTC bus frequency", "Public Transport & Traffic"),
+            ("ప్రధాన బస్ స్టాప్ వద్ద ట్రాఫిక్ సిగ్నల్ పనిచేయడం లేదు మరియు బస్సులు రావడం లేదు", "Public Transport & Traffic"),
+            ("Illegal commercial kiosks blocking pedestrian lane and defunct street CCTV cameras", "Public Safety & Enforcement"),
+            ("रस्त्याच्या कडेला अनधिकृत अतिक्रमण असून रात्री पोलीस गस्त नाही", "Public Safety & Enforcement"),
+            ("Birth certificate portal rejection and widow pension arrears pending for six months", "Revenue, Ration & Civic Records"),
+            ("राशन कार्ड में नाम सुधार और संपत्ति कर रसीद के लिए कार्यालय में रिश्वत मांगी गई", "Revenue, Ration & Civic Records"),
+        ]
+        correct = 0
+        for text, expected in unseen_cases:
+            predicted = self.analyzer.analyze(text=text)["classification"]["category"]
+            if predicted == expected:
+                correct += 1
+        accuracy = correct / len(unseen_cases)
+        self.assertGreaterEqual(accuracy, 0.9375, msg=f"Unseen holdout got {correct}/{len(unseen_cases)}")
+
 
 class TestFastAPIEndpoints(unittest.TestCase):
     def test_end_to_end_api_flow(self) -> None:
