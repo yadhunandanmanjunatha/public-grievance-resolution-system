@@ -362,18 +362,7 @@ class TestFastAPIEndpoints(unittest.TestCase):
                 a_json = analytics.json()
                 self.assertGreaterEqual(len(a_json["topics"]), 3)
                 self.assertGreaterEqual(a_json["summary"]["regional_language_count"], 6)
-                geo = a_json["geospatial"]
-                self.assertGreaterEqual(geo["total_mapped"], 18)
-                self.assertGreaterEqual(geo["gps_verified_count"], 3)
-                self.assertTrue(len(geo["density_zones"]) >= 5)
-                self.assertTrue(all("lat" in pt and "lng" in pt and "weight" in pt for pt in geo["points"]))
-
-                heatmap_urgent = client.get("/api/analytics/heatmap?urgency_level=urgent")
-                self.assertEqual(heatmap_urgent.status_code, 200)
-                hu_json = heatmap_urgent.json()
-                self.assertGreater(hu_json["total_mapped"], 0)
-                self.assertLessEqual(hu_json["total_mapped"], geo["total_mapped"])
-                self.assertTrue(all(pt["urgency_level"] in {"Critical", "High"} for pt in hu_json["points"]))
+                self.assertNotIn("geospatial", a_json)
 
                 preview = client.post(
                     "/api/grievances/preview",

@@ -4,8 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Public Grievance Redressal Portal — Official Municipal Portal</title>
-  <link rel="stylesheet" href="/static/vendor/leaflet.css" />
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
 </head>
 <body>
   <!-- Official Accessibility & Utility Bar -->
@@ -121,50 +120,6 @@
 
       <!-- 5 Sober Official Summary Cards -->
       <div class="kpi-grid" id="analytics-kpis"></div>
-
-      <!-- Interactive Geospatial Complaint Heatmap & Hotspot Zones -->
-      <div class="panel heatmap-panel" style="margin-bottom:18px;">
-        <div class="panel-header heatmap-head-row">
-          <div>
-            <h2 class="panel-title">Geospatial Grievance Density Heatmap &amp; Ward Hotspots</h2>
-            <div class="row-meta" id="heatmap-summary-meta">Mapped across municipal wards &amp; citizen GPS pins</div>
-          </div>
-          <div class="heatmap-controls">
-            <select id="heatmap-urgency-filter" class="form-control heatmap-select" aria-label="Filter map by priority">
-              <option value="all">All Priorities</option>
-              <option value="urgent">Critical &amp; High Only</option>
-              <option value="active">Active / Pending Only</option>
-              <option value="overdue">SLA Overdue Only</option>
-            </select>
-            <div class="heatmap-mode-group" role="group" aria-label="Map visualization mode">
-              <button type="button" class="heatmap-mode-btn active" data-map-mode="both">Heatmap + Pins</button>
-              <button type="button" class="heatmap-mode-btn" data-map-mode="heat">Thermal Heat</button>
-              <button type="button" class="heatmap-mode-btn" data-map-mode="pins">Priority Pins</button>
-            </div>
-          </div>
-        </div>
-        <div class="heatmap-toolbar">
-          <div class="heatmap-region-chips" id="heatmap-region-chips"></div>
-          <div class="heatmap-legend" aria-label="Complaint density legend">
-            <span class="legend-title">Concentration:</span>
-            <span class="legend-bar"></span>
-            <span>Low &rarr; High &rarr; Critical</span>
-          </div>
-        </div>
-        <div class="heatmap-split">
-          <div class="heatmap-canvas-wrap">
-            <div id="grievance-map" class="grievance-map" role="region" aria-label="Interactive grievance density heatmap"></div>
-            <div id="grievance-map-fallback" class="grievance-map-fallback" style="display:none;"></div>
-          </div>
-          <div class="heatmap-sidebar">
-            <div class="heatmap-sidebar-head">
-              <strong>Most Affected Wards &amp; Localities</strong>
-              <span class="row-meta">Click a zone to focus map</span>
-            </div>
-            <div id="heatmap-zone-list" class="heatmap-zone-list"></div>
-          </div>
-        </div>
-      </div>
 
       <div class="analytics-grid">
         <div class="panel">
@@ -537,9 +492,7 @@
     </div>
   </div>
 
-  <script src="/static/vendor/leaflet.js"></script>
-  <script src="/static/vendor/leaflet-heat.js"></script>
-  <script src="/static/i18n.js?v=8"></script>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/i18n.js?v=9"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>
