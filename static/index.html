@@ -307,7 +307,30 @@
                 </div>
 
                 <div class="form-group" style="margin-bottom:0;">
-                  <label class="form-label" for="inp-description" data-i18n="lblDescription">Detailed Description of the Issue *</label>
+                  <div class="voice-label-row">
+                    <label class="form-label" for="inp-description" data-i18n="lblDescription" style="margin-bottom:0;">Detailed Description of the Issue *</label>
+                    <div class="voice-controls">
+                      <select id="voice-lang-desc" class="form-control voice-lang-select" aria-label="Speech input language">
+                        <option value="en-IN">Voice: English</option>
+                        <option value="hi-IN">Voice: हिन्दी</option>
+                        <option value="kn-IN">Voice: ಕನ್ನಡ</option>
+                        <option value="ta-IN">Voice: தமிழ்</option>
+                        <option value="te-IN">Voice: తెలుగు</option>
+                        <option value="mr-IN">Voice: मराठी</option>
+                        <option value="bn-IN">Voice: বাংলা</option>
+                      </select>
+                      <button type="button" id="btn-voice-desc" class="btn btn-secondary btn-sm voice-btn" aria-pressed="false">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                          <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                          <line x1="12" y1="19" x2="12" y2="23"></line>
+                          <line x1="8" y1="23" x2="16" y2="23"></line>
+                        </svg>
+                        <span id="btn-voice-desc-lbl" data-i18n="btnVoiceInput">Speak Complaint</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div id="voice-desc-status" class="voice-status" role="status"></div>
                   <textarea id="inp-description" class="form-control" required minlength="10" placeholder="Describe what happened, exact location/ward, how long the issue has persisted, and any safety hazards..."></textarea>
                 </div>
               </div>
@@ -432,8 +455,26 @@
 
     <div class="helpdesk-messages" id="helpdesk-messages"></div>
 
+    <div id="voice-chat-status" class="voice-chat-status" role="status"></div>
     <form class="helpdesk-form" id="helpdesk-form">
+      <select id="voice-lang-chat" class="voice-chat-lang" aria-label="Chatbot voice language" title="Select voice input language">
+        <option value="en-IN">EN</option>
+        <option value="hi-IN">HI</option>
+        <option value="kn-IN">KN</option>
+        <option value="ta-IN">TA</option>
+        <option value="te-IN">TE</option>
+        <option value="mr-IN">MR</option>
+        <option value="bn-IN">BN</option>
+      </select>
       <input id="helpdesk-input" type="text" placeholder="Enter Ref ID, phone, locality, or ask in your language..." autocomplete="off" />
+      <button type="button" id="btn-voice-chat" class="btn btn-secondary btn-sm voice-btn" aria-pressed="false" title="Speak your question">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+          <line x1="12" y1="19" x2="12" y2="23"></line>
+          <line x1="8" y1="23" x2="16" y2="23"></line>
+        </svg>
+      </button>
       <button type="submit" class="btn btn-primary btn-sm" data-i18n="helpdeskSend">Send</button>
     </form>
   </aside>

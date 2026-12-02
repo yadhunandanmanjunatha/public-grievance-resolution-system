@@ -44,6 +44,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA Timelines",
     quickHelplines: "Helplines",
     quickGuide: "Photos & GPS Guide",
+    btnVoiceInput: "Speak Complaint",
   },
   hi: {
     govBanner: "जन शिकायत निवारण एवं नगर सेवा पोर्टल — आधिकारिक नागरिक डेस्क",
@@ -86,6 +87,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA समय-सीमा",
     quickHelplines: "हेल्पलाइन नंबर",
     quickGuide: "फोटो एवं GPS गाइड",
+    btnVoiceInput: "बोलकर लिखें",
   },
   kn: {
     govBanner: "ಸಾರ್ವಜನಿಕ ಕುಂದುಕೊರತೆ ನಿವಾರಣಾ ಮತ್ತು ನಗರ ಸೇವಾ ಪೋರ್ಟಲ್ — ಅಧಿಕೃತ ಕೇಂದ್ರ",
@@ -128,6 +130,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA ಕಾಲಮಿತಿ",
     quickHelplines: "ಸಹಾಯವಾಣಿ",
     quickGuide: "ಫೋಟೋ ಮತ್ತು GPS",
+    btnVoiceInput: "ಧ್ವನಿ ಮೂಲಕ ಬರೆಯಿರಿ",
   },
   ta: {
     govBanner: "பொதுமக்கள் குறைதீர் மற்றும் நகராட்சி சேவை தளம்",
@@ -170,6 +173,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA கால அளவு",
     quickHelplines: "உதவி எண்கள்",
     quickGuide: "புகைப்படம் & GPS",
+    btnVoiceInput: "பேசிப் பதிவு செய்",
   },
   te: {
     govBanner: "ప్రజా ఫిర్యాదుల పరిష్కార మరియు మున్సిపల్ సేవల పోర్టల్",
@@ -212,6 +216,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA గడువులు",
     quickHelplines: "హెల్ప్‌లైన్",
     quickGuide: "ఫోటో & GPS",
+    btnVoiceInput: "మాట్లాడి నమోదు చేయండి",
   },
   mr: {
     govBanner: "सार्वजनिक तक्रार निवारण आणि महानगरपालिका सेवा पोर्टल",
@@ -254,6 +259,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA कालमर्यादा",
     quickHelplines: "हेल्पलाइन",
     quickGuide: "फोटो व GPS",
+    btnVoiceInput: "बोलून तक्रार लिहा",
   },
   bn: {
     govBanner: "জন-অভিযোগ নিষ্পত্তি ও পৌর সেবা পোর্টাল — সরকারি নাগরিক ডেস্ক",
@@ -296,6 +302,7 @@ window.CIVIC_I18N = {
     quickSla: "SLA সময়সীমা",
     quickHelplines: "হেল্পলাইন",
     quickGuide: "ছবি ও GPS",
+    btnVoiceInput: "বলে অভিযোগ লিখুন",
   },
 };
 

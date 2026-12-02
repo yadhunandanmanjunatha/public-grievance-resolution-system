@@ -111,6 +111,15 @@ class TestFastAPIEndpoints(unittest.TestCase):
                 self.assertIn("Public Grievance Redressal Portal", home.text)
                 self.assertIn("Citizen Helpdesk (Sahayata Desk)", home.text)
                 self.assertIn("Citizen Updates &amp; Alerts", home.text)
+                self.assertIn("btn-voice-desc", home.text)
+                self.assertIn("btn-voice-chat", home.text)
+                self.assertIn("voice-lang-desc", home.text)
+                self.assertIn("voice-lang-chat", home.text)
+
+                app_js_res = client.get("/static/app.js")
+                self.assertEqual(app_js_res.status_code, 200)
+                self.assertIn("startSpeechDictation", app_js_res.text)
+                self.assertIn("SpeechRecognition", app_js_res.text)
                 # Ensure technical ML internals & loud classes are NOT exposed in the public HTML
                 self.assertNotIn("FeatureUnion", home.text)
                 self.assertNotIn("5-Fold CV", home.text)

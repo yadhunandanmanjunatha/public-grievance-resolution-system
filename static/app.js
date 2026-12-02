@@ -138,6 +138,18 @@
     window.speechSynthesis.speak(utter);
   }
 
+  const VOICE_LOCALE_MAP = {
+    en: "en-IN",
+    hi: "hi-IN",
+    kn: "kn-IN",
+    ta: "ta-IN",
+    te: "te-IN",
+    mr: "mr-IN",
+    bn: "bn-IN",
+  };
+
+  let activeSpeechSession = null; // { target, recognition }
+
   function applyUiLanguage(lang) {
     state.uiLang = lang;
     const dict = (window.CIVIC_I18N && window.CIVIC_I18N[lang]) || window.CIVIC_I18N.en;
@@ -157,6 +169,176 @@
       const el = document.getElementById(id);
       if (el && dict[key]) el.setAttribute("placeholder", dict[key]);
     });
+    const locale = VOICE_LOCALE_MAP[lang] || "en-IN";
+    const descVoiceSel = document.getElementById("voice-lang-desc");
+    const chatVoiceSel = document.getElementById("voice-lang-chat");
+    if (descVoiceSel) descVoiceSel.value = locale;
+    if (chatVoiceSel) chatVoiceSel.value = locale;
+  }
+
+  /* ---------------- Speech-to-Text (Web Speech API) ---------------- */
+  function stopActiveSpeech() {
+    if (!activeSpeechSession) return;
+    const prev = activeSpeechSession;
+    activeSpeechSession = null;
+    try {
+      prev.recognition.stop();
+    } catch (_) {}
+
+    const descBtn = document.getElementById("btn-voice-desc");
+    const descLbl = document.getElementById("btn-voice-desc-lbl");
+    const descStatus = document.getElementById("voice-desc-status");
+    const chatBtn = document.getElementById("btn-voice-chat");
+    const chatStatus = document.getElementById("voice-chat-status");
+
+    if (descBtn) {
+      descBtn.classList.remove("recording");
+      descBtn.setAttribute("aria-pressed", "false");
+    }
+    if (descLbl) {
+      const dict = (window.CIVIC_I18N && window.CIVIC_I18N[state.uiLang]) || window.CIVIC_I18N.en;
+      descLbl.textContent = dict.btnVoiceInput || "Speak Complaint";
+    }
+    if (descStatus && prev.target === "desc") descStatus.textContent = "";
+    if (chatBtn) {
+      chatBtn.classList.remove("recording");
+      chatBtn.setAttribute("aria-pressed", "false");
+    }
+    if (chatStatus) {
+      chatStatus.classList.remove("active");
+      chatStatus.textContent = "";
+    }
+  }
+
+  function startSpeechDictation(target) {
+    if (activeSpeechSession && activeSpeechSession.target === target) {
+      stopActiveSpeech();
+      return;
+    }
+    stopActiveSpeech();
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      const msg = "Speech-to-text is not supported in this browser. Please use Chrome, Edge, or Safari, or type your complaint.";
+      if (target === "desc") {
+        document.getElementById("voice-desc-status").textContent = msg;
+      } else {
+        const cs = document.getElementById("voice-chat-status");
+        cs.textContent = msg;
+        cs.classList.add("active");
+      }
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    const isDesc = target === "desc";
+    const langSel = document.getElementById(isDesc ? "voice-lang-desc" : "voice-lang-chat");
+    const langCode = (langSel && langSel.value) || VOICE_LOCALE_MAP[state.uiLang] || "en-IN";
+
+    recognition.lang = langCode;
+    recognition.continuous = isDesc;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    activeSpeechSession = { target, recognition };
+
+    if (isDesc) {
+      const btn = document.getElementById("btn-voice-desc");
+      const lbl = document.getElementById("btn-voice-desc-lbl");
+      const statusEl = document.getElementById("voice-desc-status");
+      const textarea = document.getElementById("inp-description");
+      let committedBase = textarea.value.trim();
+
+      btn.classList.add("recording");
+      btn.setAttribute("aria-pressed", "true");
+      lbl.textContent = "Stop Listening";
+      statusEl.textContent = `Listening (${langCode})... Speak your grievance clearly.`;
+
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const textChunk = event.results[i][0].transcript.trim();
+          if (event.results[i].isFinal) {
+            committedBase = committedBase ? `${committedBase} ${textChunk}` : textChunk;
+          } else {
+            interim = interim ? `${interim} ${textChunk}` : textChunk;
+          }
+        }
+        textarea.value = interim ? (committedBase ? `${committedBase} ${interim}` : interim) : committedBase;
+        if (!interim) runIntakePreview();
+      };
+
+      recognition.onerror = (event) => {
+        const errHint =
+          event.error === "not-allowed"
+            ? "Microphone permission denied. Please allow microphone access in browser settings."
+            : event.error === "no-speech"
+            ? "No speech detected. Try speaking closer to the microphone."
+            : `Voice input error: ${event.error}`;
+        stopActiveSpeech();
+        document.getElementById("voice-desc-status").textContent = errHint;
+      };
+
+      recognition.onend = () => {
+        if (activeSpeechSession && activeSpeechSession.recognition === recognition) {
+          stopActiveSpeech();
+          runIntakePreview();
+        }
+      };
+    } else {
+      const btn = document.getElementById("btn-voice-chat");
+      const statusEl = document.getElementById("voice-chat-status");
+      const inputEl = document.getElementById("helpdesk-input");
+      let finalTranscript = "";
+
+      btn.classList.add("recording");
+      btn.setAttribute("aria-pressed", "true");
+      statusEl.textContent = `Listening (${langCode})... Speak your question`;
+      statusEl.classList.add("active");
+
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const chunk = event.results[i][0].transcript.trim();
+          if (event.results[i].isFinal) {
+            finalTranscript = finalTranscript ? `${finalTranscript} ${chunk}` : chunk;
+          } else {
+            interim = interim ? `${interim} ${chunk}` : chunk;
+          }
+        }
+        inputEl.value = finalTranscript || interim;
+      };
+
+      recognition.onerror = (event) => {
+        const errHint =
+          event.error === "not-allowed"
+            ? "Microphone permission denied."
+            : event.error === "no-speech"
+            ? "No speech detected."
+            : `Voice error: ${event.error}`;
+        stopActiveSpeech();
+        const cs = document.getElementById("voice-chat-status");
+        cs.textContent = errHint;
+        cs.classList.add("active");
+      };
+
+      recognition.onend = () => {
+        const textToSend = finalTranscript.trim() || inputEl.value.trim();
+        if (activeSpeechSession && activeSpeechSession.recognition === recognition) {
+          stopActiveSpeech();
+        }
+        if (textToSend) {
+          inputEl.value = "";
+          sendHelpdeskQuery(textToSend);
+        }
+      };
+    }
+
+    try {
+      recognition.start();
+    } catch (err) {
+      stopActiveSpeech();
+    }
   }
 
   /* ---------------- Navigation ---------------- */
@@ -1549,6 +1731,8 @@
 
     document.getElementById("btn-capture-gps").addEventListener("click", captureGpsLocation);
     document.getElementById("btn-clear-gps").addEventListener("click", clearGpsLocation);
+    document.getElementById("btn-voice-desc").addEventListener("click", () => startSpeechDictation("desc"));
+    document.getElementById("btn-voice-chat").addEventListener("click", () => startSpeechDictation("chat"));
     document.getElementById("inp-images").addEventListener("change", handleImageSelection);
     document.getElementById("btn-preview-intake").addEventListener("click", runIntakePreview);
     document.getElementById("intake-form").addEventListener("submit", handleIntakeSubmit);
