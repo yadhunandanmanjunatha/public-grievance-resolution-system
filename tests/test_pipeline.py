@@ -423,6 +423,131 @@ class TestFastAPIEndpoints(unittest.TestCase):
             main_mod.repo = orig_repo
             tmp_db.close()
 
+    def test_google_smtp_email_otp_flow(self) -> None:
+        import re
+        from unittest import mock
+        import app.main as main_mod
+
+        orig_repo = main_mod.repo
+        tmp_db = tempfile.NamedTemporaryFile(suffix=".db")
+        main_mod.repo = GrievanceRepository(db_path=tmp_db.name)
+        sent_messages = []
+
+        class FakeSMTP:
+            def __init__(self, host, port, timeout=15):
+                self.host = host
+                self.port = port
+                self.logged_in = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def ehlo(self):
+                pass
+
+            def starttls(self, context=None):
+                pass
+
+            def login(self, user, password):
+                self.logged_in = (user, password)
+
+            def send_message(self, msg):
+                sent_messages.append((self.host, self.port, self.logged_in, msg))
+
+        try:
+            with TestClient(app) as client:
+                with mock.patch.dict(
+                    os.environ,
+                    {
+                        "SMTP_HOST": "smtp.gmail.com",
+                        "SMTP_PORT": "587",
+                        "SMTP_USER": "portal.sender@gmail.com",
+                        "SMTP_PASSWORD": "abcd efgh ijkl mnop",
+                    },
+                    clear=False,
+                ):
+                    st = client.get("/api/otp/status")
+                    self.assertEqual(st.status_code, 200)
+                    self.assertTrue(st.json()["smtp_configured"])
+
+                    bad_email = client.post("/api/otp/send", json={"email": "not-an-email"})
+                    self.assertEqual(bad_email.status_code, 400)
+
+                    with mock.patch("smtplib.SMTP", FakeSMTP):
+                        send_res = client.post(
+                            "/api/otp/send",
+                            json={"email": "citizen.otp@example.com", "citizen_name": "Kiran Rao"},
+                        )
+                    self.assertEqual(send_res.status_code, 200)
+                    self.assertEqual(send_res.json()["masked_email"], "c***@example.com")
+                    self.assertEqual(len(sent_messages), 1)
+                    host, port, creds, email_msg = sent_messages[0]
+                    self.assertEqual(host, "smtp.gmail.com")
+                    self.assertEqual(port, 587)
+                    self.assertEqual(creds, ("portal.sender@gmail.com", "abcdefghijklmnop"))
+
+                    code_match = re.search(r"\b(\d{6})\b", email_msg["Subject"])
+                    self.assertIsNotNone(code_match)
+                    otp_code = code_match.group(1)
+
+                    wrong = client.post(
+                        "/api/otp/verify",
+                        json={"email": "citizen.otp@example.com", "otp_code": "999999" if otp_code != "999999" else "000000"},
+                    )
+                    self.assertEqual(wrong.status_code, 400)
+
+                    ok = client.post(
+                        "/api/otp/verify",
+                        json={"email": "citizen.otp@example.com", "otp_code": otp_code},
+                    )
+                    self.assertEqual(ok.status_code, 200)
+                    token = ok.json()["otp_verification_token"]
+
+                    # Submitting with email WITHOUT token must be blocked when SMTP is configured
+                    unverified = client.post(
+                        "/api/grievances",
+                        json={
+                            "citizen_name": "Kiran Rao",
+                            "citizen_email": "citizen.otp@example.com",
+                            "description": "Main streetlight pole broken and sparking in Ward 14",
+                        },
+                    )
+                    self.assertEqual(unverified.status_code, 400)
+
+                    # Submitting with verified token succeeds and masks email
+                    created = client.post(
+                        "/api/grievances",
+                        json={
+                            "citizen_name": "Kiran Rao",
+                            "citizen_email": "citizen.otp@example.com",
+                            "description": "Main streetlight pole broken and sparking in Ward 14",
+                            "submitted_location": "Anna Nagar, Ward 14",
+                            "otp_verification_token": token,
+                        },
+                    )
+                    self.assertEqual(created.status_code, 201)
+                    body = created.json()
+                    self.assertTrue(body["email_verified"])
+                    self.assertEqual(body["citizen_contact"], "c***@example.com")
+
+                    # Token is single-use
+                    reused = client.post(
+                        "/api/grievances",
+                        json={
+                            "citizen_name": "Kiran Rao",
+                            "citizen_email": "citizen.otp@example.com",
+                            "description": "Another report attempting token reuse in Ward 14",
+                            "otp_verification_token": token,
+                        },
+                    )
+                    self.assertEqual(reused.status_code, 400)
+        finally:
+            main_mod.repo = orig_repo
+            tmp_db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

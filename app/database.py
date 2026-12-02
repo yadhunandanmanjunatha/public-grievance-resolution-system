@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .nlp.pipeline import GrievanceNLPAnalyzer
 from .seed_data import SEED_GRIEVANCES
@@ -128,6 +130,21 @@ class GrievanceRepository:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS email_otps (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT NOT NULL,
+                    otp_hash TEXT NOT NULL,
+                    verification_token TEXT DEFAULT '',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    verified INTEGER NOT NULL DEFAULT 0,
+                    used INTEGER NOT NULL DEFAULT 0,
+                    expires_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(grievances)").fetchall()}
             migrations = {
                 "attachments_json": "TEXT NOT NULL DEFAULT '[]'",
@@ -139,6 +156,7 @@ class GrievanceRepository:
                 "escalation_level": "INTEGER NOT NULL DEFAULT 0",
                 "citizen_rating": "INTEGER",
                 "citizen_feedback": "TEXT DEFAULT ''",
+                "email_verified": "INTEGER NOT NULL DEFAULT 0",
             }
             for col_name, col_def in migrations.items():
                 if col_name not in cols:
@@ -165,6 +183,7 @@ class GrievanceRepository:
             d["entities"]["phone_numbers"] = [mask_contact(p) for p in d["entities"]["phone_numbers"]]
         d["is_duplicate"] = bool(d["is_duplicate"])
         d["escalated"] = bool(d.get("escalated", 0))
+        d["email_verified"] = bool(d.get("email_verified", 0))
         d["escalation_level"] = int(d.get("escalation_level") or 0)
         level_labels = {
             0: "Designated Officer (Level 0)",
@@ -368,8 +387,8 @@ class GrievanceRepository:
                     polarity, sentiment_label, distress_score, urgency_score, urgency_level, sla_hours, sla_due_at, urgency_drivers_json,
                     entities_json, topic_id, topic_label, topic_keywords_json,
                     is_duplicate, match_status, best_similarity, parent_grievance_id, parent_reference_id, duplicate_matches_json,
-                    status, assigned_officer, resolution_notes, attachments_json, gps_latitude, gps_longitude, gps_accuracy_m, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    status, assigned_officer, resolution_notes, attachments_json, gps_latitude, gps_longitude, gps_accuracy_m, email_verified, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ref_id,
@@ -413,6 +432,7 @@ class GrievanceRepository:
                     payload.get("gps_latitude"),
                     payload.get("gps_longitude"),
                     payload.get("gps_accuracy_m"),
+                    1 if payload.get("email_verified") else 0,
                     now.isoformat(),
                     now.isoformat(),
                 ),
@@ -636,3 +656,94 @@ class GrievanceRepository:
         if topics:
             self.update_topic_assignments(all_records, analyzer.topic_modeler.doc_topic_assignments)
         return topics
+
+    def create_email_otp(self, email: str, otp_hash: str, ttl_seconds: int = 600) -> int:
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(seconds=ttl_seconds)
+        clean_email = email.strip().lower()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE email_otps SET used = 1 WHERE email = ? AND used = 0",
+                (clean_email,),
+            )
+            cur = conn.execute(
+                """
+                INSERT INTO email_otps (email, otp_hash, verification_token, attempts, verified, used, expires_at, created_at)
+                VALUES (?, ?, '', 0, 0, 0, ?, ?)
+                """,
+                (clean_email, otp_hash, expires.isoformat(), now.isoformat()),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+
+    def delete_email_otp(self, otp_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM email_otps WHERE id = ?", (otp_id,))
+            conn.commit()
+
+    def verify_email_otp(self, email: str, otp_hash: str) -> Tuple[bool, str, Optional[str]]:
+        clean_email = email.strip().lower()
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM email_otps WHERE email = ? AND used = 0 ORDER BY id DESC LIMIT 1",
+                (clean_email,),
+            ).fetchone()
+            if not row:
+                return False, "No active OTP found for this email. Request a new code.", None
+            if int(row["attempts"]) >= 5:
+                conn.execute("UPDATE email_otps SET used = 1 WHERE id = ?", (row["id"],))
+                conn.commit()
+                return False, "Too many failed attempts. Please request a new OTP.", None
+
+            exp = datetime.fromisoformat(row["expires_at"])
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if now > exp:
+                conn.execute("UPDATE email_otps SET used = 1 WHERE id = ?", (row["id"],))
+                conn.commit()
+                return False, "OTP has expired. Please request a new verification code.", None
+
+            if not hmac.compare_digest(row["otp_hash"], otp_hash):
+                new_attempts = int(row["attempts"]) + 1
+                conn.execute(
+                    "UPDATE email_otps SET attempts = ? WHERE id = ?",
+                    (new_attempts, row["id"]),
+                )
+                conn.commit()
+                rem = max(0, 5 - new_attempts)
+                return False, f"Invalid OTP code. {rem} attempt(s) remaining.", None
+
+            token = secrets.token_urlsafe(32)
+            conn.execute(
+                "UPDATE email_otps SET verified = 1, verification_token = ? WHERE id = ?",
+                (token, row["id"]),
+            )
+            conn.commit()
+            return True, "verified", token
+
+    def consume_otp_token(self, email: str, token: str) -> bool:
+        clean_email = email.strip().lower()
+        clean_tok = (token or "").strip()
+        if not clean_email or not clean_tok:
+            return False
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM email_otps
+                WHERE email = ? AND verification_token = ? AND verified = 1 AND used = 0
+                ORDER BY id DESC LIMIT 1
+                """,
+                (clean_email, clean_tok),
+            ).fetchone()
+            if not row:
+                return False
+            exp = datetime.fromisoformat(row["expires_at"])
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if now > exp:
+                return False
+            conn.execute("UPDATE email_otps SET used = 1 WHERE id = ?", (row["id"],))
+            conn.commit()
+            return True

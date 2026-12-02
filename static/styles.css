@@ -1184,6 +1184,44 @@ textarea.form-control {
 .image-modal-body { padding: 14px; text-align: center; overflow: auto; }
 .image-modal-body img { max-width: 100%; max-height: 70vh; object-fit: contain; }
 
+/* Email OTP Verification Modal */
+.otp-modal-card {
+  max-width: 440px;
+}
+
+.otp-modal-body {
+  padding: 18px;
+}
+
+.otp-info-text {
+  margin: 0 0 14px 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.otp-input {
+  text-align: center;
+  font-size: 22px !important;
+  font-weight: 700;
+  letter-spacing: 6px;
+}
+
+.otp-status-box {
+  font-size: 12.5px;
+  margin-bottom: 12px;
+  min-height: 18px;
+  color: var(--gov-navy);
+}
+
+.otp-status-box.error {
+  background: var(--critical-bg);
+  color: var(--critical-text);
+  border: 1px solid var(--critical-border);
+  padding: 7px 10px;
+  border-radius: 2px;
+}
+
 @media print {
   .gov-utility-bar,
   .gov-navbar,

@@ -16,6 +16,8 @@
     fontScalePx: 14,
     lastChatRefId: null,
     selectedBatchIds: new Set(),
+    verifiedOtp: null, // { email, token }
+    pendingOtpEmail: "",
   };
 
   const LOCALIZED_QUICK_QUERIES = {
@@ -116,7 +118,12 @@
     });
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(errText || `Request failed (${res.status})`);
+      let cleanMsg = errText || `Request failed (${res.status})`;
+      try {
+        const parsed = JSON.parse(errText);
+        if (parsed && parsed.detail) cleanMsg = parsed.detail;
+      } catch (_) {}
+      throw new Error(cleanMsg);
     }
     return res.json();
   }
@@ -1225,67 +1232,130 @@
     );
   }
 
+  function closeOtpModal() {
+    const modal = document.getElementById("otp-modal");
+    if (modal) modal.classList.remove("open");
+  }
+
+  function setOtpStatus(msg, isError) {
+    const el = document.getElementById("otp-modal-status");
+    if (!el) return;
+    el.className = "otp-status-box" + (isError ? " error" : "");
+    el.textContent = msg || "";
+  }
+
+  function openOtpModal(email) {
+    state.pendingOtpEmail = email;
+    const modal = document.getElementById("otp-modal");
+    const info = document.getElementById("otp-modal-info");
+    const inp = document.getElementById("otp-code-input");
+    if (info) {
+      info.textContent = `A 6-digit verification code (OTP) has been sent via email to ${email}. Enter it below to complete your grievance registration.`;
+    }
+    if (inp) inp.value = "";
+    setOtpStatus("", false);
+    if (modal) modal.classList.add("open");
+    if (inp) setTimeout(() => inp.focus(), 60);
+  }
+
+  async function submitIntakeRecord(otpToken) {
+    const alertBox = document.getElementById("intake-alert");
+    const email = (document.getElementById("inp-email")?.value || "").trim();
+    const created = await apiJson("/api/grievances", {
+      method: "POST",
+      body: JSON.stringify({
+        citizen_name: document.getElementById("inp-name").value.trim(),
+        citizen_email: email,
+        citizen_contact: document.getElementById("inp-contact").value.trim(),
+        submitted_location: document.getElementById("inp-location").value.trim(),
+        title: document.getElementById("inp-title").value.trim(),
+        description: document.getElementById("inp-description").value.trim(),
+        gps_latitude: state.gps ? state.gps.lat : null,
+        gps_longitude: state.gps ? state.gps.lon : null,
+        gps_accuracy_m: state.gps ? state.gps.accuracy : null,
+        attachments: state.uploadedAttachments,
+        otp_verification_token: otpToken || null,
+      }),
+    });
+    const previewShape = {
+      language: created.language_info,
+      classification: {
+        category: created.category,
+        confidence: created.classification_confidence,
+        department_office: created.department_office,
+        department_desk: created.department_desk,
+        helpline: "1902",
+      },
+      sentiment_urgency: {
+        urgency_level: created.urgency_level,
+        urgency_score: created.urgency_score,
+        sla_hours: created.sla_hours,
+        urgency_drivers: created.urgency_drivers,
+      },
+      topic: { topic_label: created.topic_label },
+      entities: created.entities,
+      duplicates: {
+        is_duplicate: created.is_duplicate,
+        matches: created.duplicate_matches,
+      },
+    };
+    document.getElementById("intake-preview-body").innerHTML = renderIntakePreviewHtml(
+      previewShape,
+      created.reference_id,
+      created.attachments,
+      created
+    );
+    const viewBtn = document.getElementById("btn-view-created-docket");
+    if (viewBtn) {
+      viewBtn.addEventListener("click", async () => {
+        state.selectedId = created.id;
+        switchTab("queue");
+      });
+    }
+    state.verifiedOtp = null;
+    state.uploadedAttachments = [];
+    renderUploadedAttachmentPreviews();
+    clearGpsLocation();
+    state.selectedId = created.id;
+    alertBox.innerHTML = "";
+    await Promise.all([loadAnalytics(), loadNotifications()]);
+  }
+
   async function handleIntakeSubmit(e) {
     e.preventDefault();
     const alertBox = document.getElementById("intake-alert");
     alertBox.innerHTML = "";
-    try {
-      const created = await apiJson("/api/grievances", {
-        method: "POST",
-        body: JSON.stringify({
-          citizen_name: document.getElementById("inp-name").value.trim(),
-          citizen_contact: document.getElementById("inp-contact").value.trim(),
-          submitted_location: document.getElementById("inp-location").value.trim(),
-          title: document.getElementById("inp-title").value.trim(),
-          description: document.getElementById("inp-description").value.trim(),
-          gps_latitude: state.gps ? state.gps.lat : null,
-          gps_longitude: state.gps ? state.gps.lon : null,
-          gps_accuracy_m: state.gps ? state.gps.accuracy : null,
-          attachments: state.uploadedAttachments,
-        }),
-      });
-      const previewShape = {
-        language: created.language_info,
-        classification: {
-          category: created.category,
-          confidence: created.classification_confidence,
-          department_office: created.department_office,
-          department_desk: created.department_desk,
-          helpline: "1902",
-        },
-        sentiment_urgency: {
-          urgency_level: created.urgency_level,
-          urgency_score: created.urgency_score,
-          sla_hours: created.sla_hours,
-          urgency_drivers: created.urgency_drivers,
-        },
-        topic: { topic_label: created.topic_label },
-        entities: created.entities,
-        duplicates: {
-          is_duplicate: created.is_duplicate,
-          matches: created.duplicate_matches,
-        },
-      };
-      document.getElementById("intake-preview-body").innerHTML = renderIntakePreviewHtml(
-        previewShape,
-        created.reference_id,
-        created.attachments,
-        created
-      );
-      const viewBtn = document.getElementById("btn-view-created-docket");
-      if (viewBtn) {
-        viewBtn.addEventListener("click", async () => {
-          state.selectedId = created.id;
-          switchTab("queue");
-        });
+    const email = (document.getElementById("inp-email")?.value || "").trim();
+    const name = document.getElementById("inp-name").value.trim();
+
+    if (state.verifiedOtp && state.verifiedOtp.email === email.toLowerCase()) {
+      try {
+        await submitIntakeRecord(state.verifiedOtp.token);
+      } catch (err) {
+        alertBox.innerHTML = `<div class="callout callout-critical">Submission error: ${escapeHtml(err.message)}</div>`;
       }
-      state.uploadedAttachments = [];
-      renderUploadedAttachmentPreviews();
-      clearGpsLocation();
-      state.selectedId = created.id;
-      await Promise.all([loadAnalytics(), loadNotifications()]);
+      return;
+    }
+
+    const submitBtn = document.getElementById("btn-submit-intake");
+    const origText = submitBtn ? submitBtn.textContent : "";
+    try {
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending Email OTP...";
+      }
+      await apiJson("/api/otp/send", {
+        method: "POST",
+        body: JSON.stringify({ email, citizen_name: name || "Citizen" }),
+      });
+      openOtpModal(email);
     } catch (err) {
-      alertBox.innerHTML = `<div class="callout callout-critical">Submission error: ${escapeHtml(err.message)}</div>`;
+      alertBox.innerHTML = `<div class="callout callout-critical">Email OTP Error: ${escapeHtml(err.message)}</div>`;
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText;
+      }
     }
   }
 
@@ -1795,6 +1865,55 @@
     document.getElementById("image-modal").addEventListener("click", (e) => {
       if (e.target.id === "image-modal") closeImageModal();
     });
+
+    // Email OTP Modal Events
+    const otpClose = document.getElementById("otp-modal-close");
+    const otpCancel = document.getElementById("btn-otp-cancel");
+    const otpModal = document.getElementById("otp-modal");
+    const otpForm = document.getElementById("otp-form");
+    const otpResend = document.getElementById("btn-otp-resend");
+    if (otpClose) otpClose.addEventListener("click", closeOtpModal);
+    if (otpCancel) otpCancel.addEventListener("click", closeOtpModal);
+    if (otpModal) {
+      otpModal.addEventListener("click", (e) => {
+        if (e.target.id === "otp-modal") closeOtpModal();
+      });
+    }
+    if (otpResend) {
+      otpResend.addEventListener("click", async () => {
+        const email = state.pendingOtpEmail || (document.getElementById("inp-email")?.value || "").trim();
+        const name = (document.getElementById("inp-name")?.value || "").trim() || "Citizen";
+        setOtpStatus("Resending verification code...", false);
+        try {
+          await apiJson("/api/otp/send", {
+            method: "POST",
+            body: JSON.stringify({ email, citizen_name: name }),
+          });
+          setOtpStatus(`A fresh 6-digit OTP has been sent to ${email}.`, false);
+        } catch (err) {
+          setOtpStatus(err.message, true);
+        }
+      });
+    }
+    if (otpForm) {
+      otpForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const email = state.pendingOtpEmail || (document.getElementById("inp-email")?.value || "").trim();
+        const code = (document.getElementById("otp-code-input")?.value || "").trim();
+        setOtpStatus("Verifying OTP and registering grievance...", false);
+        try {
+          const res = await apiJson("/api/otp/verify", {
+            method: "POST",
+            body: JSON.stringify({ email, otp_code: code }),
+          });
+          state.verifiedOtp = { email: email.toLowerCase(), token: res.otp_verification_token };
+          closeOtpModal();
+          await submitIntakeRecord(res.otp_verification_token);
+        } catch (err) {
+          setOtpStatus(err.message, true);
+        }
+      });
+    }
 
     renderSampleChips();
     await Promise.all([loadAnalytics(), loadCharter(), loadQueue(), loadNotifications()]);

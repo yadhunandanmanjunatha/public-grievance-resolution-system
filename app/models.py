@@ -29,6 +29,18 @@ class GrievanceCreateRequest(BaseModel):
     gps_longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
     gps_accuracy_m: Optional[float] = Field(default=None, ge=0.0)
     attachments: List[AttachmentMeta] = Field(default_factory=list)
+    citizen_email: Optional[str] = Field(default="", max_length=160)
+    otp_verification_token: Optional[str] = Field(default=None, max_length=128)
+
+
+class OtpSendRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+    citizen_name: str = Field(default="Citizen", max_length=120)
+
+
+class OtpVerifyRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+    otp_code: str = Field(..., min_length=4, max_length=12)
 
 
 class HelpdeskChatRequest(BaseModel):

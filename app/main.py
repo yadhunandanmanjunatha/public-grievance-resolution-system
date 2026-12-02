@@ -15,8 +15,9 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .database import GrievanceRepository
+from .database import GrievanceRepository, mask_contact
 from .dispatch import initial_dispatch_status, select_duty_officer
+from .email_otp import generate_otp_code, hash_otp, is_smtp_configured, is_valid_email, send_otp_email
 from .helpdesk import process_helpdesk_query
 from .models import (
     BatchTriageRequest,
@@ -26,6 +27,8 @@ from .models import (
     GrievancePreviewRequest,
     GrievanceUpdateRequest,
     HelpdeskChatRequest,
+    OtpSendRequest,
+    OtpVerifyRequest,
 )
 from .nlp.classifier import DEPARTMENTS
 from .nlp.image_analyzer import analyze_uploaded_image
@@ -307,9 +310,69 @@ def helpdesk_chat(req: HelpdeskChatRequest) -> Dict[str, Any]:
     )
 
 
+@app.get("/api/otp/status")
+def get_otp_status() -> Dict[str, Any]:
+    return {
+        "smtp_configured": is_smtp_configured(),
+        "provider": "Google SMTP",
+    }
+
+
+@app.post("/api/otp/send")
+def send_email_otp(req: OtpSendRequest) -> Dict[str, Any]:
+    clean_email = req.email.strip()
+    if not is_valid_email(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    otp_code = generate_otp_code()
+    otp_id = repo.create_email_otp(clean_email, hash_otp(clean_email, otp_code), ttl_seconds=600)
+    ok, detail = send_otp_email(clean_email, otp_code, req.citizen_name)
+    if not ok:
+        repo.delete_email_otp(otp_id)
+        status_code = 503 if "not configured" in detail else 502
+        raise HTTPException(status_code=status_code, detail=detail)
+    return {
+        "status": "sent",
+        "masked_email": mask_contact(clean_email),
+        "expires_in_seconds": 600,
+    }
+
+
+@app.post("/api/otp/verify")
+def verify_email_otp(req: OtpVerifyRequest) -> Dict[str, Any]:
+    clean_email = req.email.strip()
+    if not is_valid_email(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    clean_code = req.otp_code.strip()
+    ok, msg, token = repo.verify_email_otp(clean_email, hash_otp(clean_email, clean_code))
+    if not ok or not token:
+        raise HTTPException(status_code=400, detail=msg)
+    return {
+        "status": "verified",
+        "otp_verification_token": token,
+        "masked_email": mask_contact(clean_email),
+    }
+
+
 @app.post("/api/grievances", status_code=201)
 def create_grievance(req: GrievanceCreateRequest) -> Dict[str, Any]:
     global cached_topics
+    payload_dict = req.model_dump()
+    effective_email = (req.citizen_email or "").strip()
+    if not effective_email and "@" in (req.citizen_contact or ""):
+        effective_email = (req.citizen_contact or "").strip()
+
+    email_verified = False
+    if req.otp_verification_token:
+        if not effective_email or not repo.consume_otp_token(effective_email, req.otp_verification_token):
+            raise HTTPException(status_code=400, detail="Email OTP verification is invalid or expired. Please request a new code.")
+        email_verified = True
+    elif is_smtp_configured() and effective_email:
+        raise HTTPException(status_code=400, detail="Please verify your email OTP before submitting the grievance.")
+
+    payload_dict["email_verified"] = email_verified
+    if effective_email and not (payload_dict.get("citizen_contact") or "").strip():
+        payload_dict["citizen_contact"] = effective_email
+
     existing = repo.list_all()
     analysis = analyzer.analyze(
         text=req.description,
@@ -326,7 +389,7 @@ def create_grievance(req: GrievanceCreateRequest) -> Dict[str, Any]:
     dispatch_status = initial_dispatch_status(urg_lvl)
 
     created = repo.create_grievance(
-        payload=req.model_dump(),
+        payload=payload_dict,
         analysis=analysis,
         status=dispatch_status,
         assigned_officer=duty_officer,
