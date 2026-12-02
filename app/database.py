@@ -618,6 +618,8 @@ class GrievanceRepository:
                 title=item["title"],
                 submitted_location=item["submitted_location"],
                 existing_records=existing,
+                gps_latitude=item.get("gps_latitude"),
+                gps_longitude=item.get("gps_longitude"),
             )
             created_ts = now - timedelta(hours=int(item["hours_ago"]))
             self.create_grievance(

@@ -1,4 +1,4 @@
-"""Cross-lingual duplicate grievance detection using TF-IDF cosine, entity overlap, and GPS proximity."""
+"""Cross-lingual duplicate grievance detection using Multilingual BERT cosine, TF-IDF, entity overlap, and GPS proximity."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Optional
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+
+from .bert_engine import get_bert_engine
 
 
 def _token_set(text: str) -> set:
@@ -38,11 +40,12 @@ def find_duplicate_candidates(
     exclude_id: Optional[int] = None,
     target_gps: Optional[tuple] = None,
     top_k: int = 3,
+    target_raw: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Compare a complaint against existing active grievances to detect duplicates.
 
-    Supports cross-lingual matching via canonical English tokens, normalized location/asset
-    entities, and GPS proximity when coordinates are provided.
+    Supports cross-lingual matching via Multilingual BERT semantic embeddings, canonical
+    TF-IDF similarity, normalized location/asset entities, and GPS proximity.
     """
     candidates = [r for r in existing_records if r.get("id") != exclude_id]
     if not candidates or not target_canonical.strip():
@@ -65,6 +68,17 @@ def find_duplicate_candidates(
     word_sims = cosine_similarity(word_matrix[0:1], word_matrix[1:])[0]
     char_sims = cosine_similarity(char_matrix[0:1], char_matrix[1:])[0]
 
+    bert_engine = get_bert_engine()
+    bert_sims = None
+    if bert_engine.available:
+        query_raw = (target_raw or target_canonical).strip()
+        cand_raws = [
+            f"{c.get('title', '').strip()}. {c.get('description', '').strip()}".strip(". ")
+            or c.get("canonical_text", "")
+            for c in candidates
+        ]
+        bert_sims = bert_engine.cosine_similarities(query_raw, cand_raws)
+
     target_tokens = _token_set(target_canonical)
     target_locs = {x.lower() for x in (target_entities.get("locations") or [])}
     target_wards = {x.lower() for x in (target_entities.get("wards") or [])}
@@ -80,6 +94,8 @@ def find_duplicate_candidates(
         rec_assets = {x.lower() for x in (rec_entities.get("infrastructure_assets") or [])}
 
         lexical_sim = 0.65 * float(word_sims[idx]) + 0.35 * float(char_sims[idx])
+        bert_sim = float(bert_sims[idx]) if bert_sims is not None else lexical_sim
+        semantic_sim = (0.50 * bert_sim + 0.50 * lexical_sim) if bert_sims is not None else lexical_sim
         token_jaccard = _jaccard(target_tokens, rec_tokens)
 
         loc_overlap = _jaccard(target_locs | target_wards, rec_locs | rec_wards)
@@ -108,7 +124,7 @@ def find_duplicate_candidates(
                 geo_bonus = 0.10
 
         combined = (
-            0.55 * lexical_sim
+            0.55 * semantic_sim
             + 0.18 * token_jaccard
             + 0.17 * loc_overlap
             + 0.10 * asset_overlap
@@ -129,6 +145,7 @@ def find_duplicate_candidates(
                     "status": rec.get("status"),
                     "language_name": rec.get("language_name"),
                     "similarity": combined,
+                    "bert_similarity": round(bert_sim, 3),
                     "match_type": "Duplicate" if combined >= 0.58 else "Related",
                     "shared_terms": shared_terms,
                     "shared_locations": shared_locations,

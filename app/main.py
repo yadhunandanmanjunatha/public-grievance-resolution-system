@@ -28,6 +28,7 @@ from .models import (
     HelpdeskChatRequest,
 )
 from .nlp.classifier import DEPARTMENTS
+from .nlp.geocoder import resolve_coordinates
 from .nlp.image_analyzer import analyze_uploaded_image
 from .nlp.pipeline import GrievanceNLPAnalyzer
 
@@ -464,6 +465,213 @@ def batch_triage(req: BatchTriageRequest) -> Dict[str, Any]:
     return {"updated_count": len(updated_items), "items": updated_items}
 
 
+def _filter_by_timeframe(records: List[Dict[str, Any]], timeframe: str) -> List[Dict[str, Any]]:
+    if timeframe not in {"24h", "7d"}:
+        return records
+    cutoff = datetime.now(timezone.utc) - (timedelta(hours=24) if timeframe == "24h" else timedelta(days=7))
+    out: List[Dict[str, Any]] = []
+    for r in records:
+        try:
+            dt = datetime.fromisoformat(r["created_at"])
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            if dt >= cutoff:
+                out.append(r)
+        except Exception:
+            out.append(r)
+    return out
+
+
+def _build_geospatial_payload(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    points: List[Dict[str, Any]] = []
+    zone_map: Dict[tuple, Dict[str, Any]] = {}
+    city_map: Dict[str, Dict[str, Any]] = {}
+    gps_verified = 0
+
+    for r in records:
+        geo = resolve_coordinates(
+            submitted_location=r.get("submitted_location"),
+            entities=r.get("entities"),
+            gps_latitude=r.get("gps_latitude"),
+            gps_longitude=r.get("gps_longitude"),
+            text=f"{r.get('title', '')} {r.get('description', '')}",
+            seed_key=r.get("reference_id") or str(r.get("id") or ""),
+        )
+        if geo["geo_source"] == "gps":
+            gps_verified += 1
+
+        is_resolved = r["status"] == "Resolved"
+        urg = r.get("urgency_level", "Medium")
+        weight = 0.25 if is_resolved else 0.50
+        if not is_resolved:
+            if urg == "Critical":
+                weight += 0.35
+            elif urg == "High":
+                weight += 0.22
+            elif urg == "Medium":
+                weight += 0.10
+            if r.get("is_sla_breached"):
+                weight += 0.15
+        weight = round(min(1.0, max(0.2, weight)), 2)
+
+        points.append(
+            {
+                "id": r["id"],
+                "reference_id": r["reference_id"],
+                "title": r.get("title") or r.get("description", "")[:70],
+                "category": r["category"],
+                "department_code": r.get("department_code", ""),
+                "urgency_level": urg,
+                "urgency_score": r.get("urgency_score", 0),
+                "status": r["status"],
+                "location": r.get("submitted_location") or geo["area"],
+                "area": geo["area"],
+                "city": geo["city"],
+                "lat": geo["lat"],
+                "lng": geo["lng"],
+                "weight": weight,
+                "geo_source": geo["geo_source"],
+                "is_duplicate": bool(r.get("is_duplicate")),
+                "linked_duplicates_count": int(r.get("linked_duplicates_count") or 0),
+                "is_sla_breached": bool(r.get("is_sla_breached")),
+            }
+        )
+
+        zkey = (geo["area"], geo["city"])
+        if zkey not in zone_map:
+            zone_map[zkey] = {
+                "zone_name": geo["area"],
+                "city": geo["city"],
+                "lat_sum": 0.0,
+                "lng_sum": 0.0,
+                "total": 0,
+                "open_active": 0,
+                "critical_high": 0,
+                "sla_overdue": 0,
+                "weight_sum": 0.0,
+                "dept_counts": Counter(),
+                "reference_ids": [],
+            }
+        z = zone_map[zkey]
+        z["lat_sum"] += geo["lat"]
+        z["lng_sum"] += geo["lng"]
+        z["total"] += 1
+        if not is_resolved:
+            z["open_active"] += 1
+            if urg in {"Critical", "High"}:
+                z["critical_high"] += 1
+        if r.get("is_sla_breached"):
+            z["sla_overdue"] += 1
+        z["weight_sum"] += weight
+        z["dept_counts"][r["category"]] += 1
+        z["reference_ids"].append(r["reference_id"])
+
+        ckey = geo["city"]
+        if ckey not in city_map:
+            city_map[ckey] = {
+                "city": ckey,
+                "lat_sum": 0.0,
+                "lng_sum": 0.0,
+                "count": 0,
+                "critical_high": 0,
+                "open_active": 0,
+            }
+        cm = city_map[ckey]
+        cm["lat_sum"] += geo["lat"]
+        cm["lng_sum"] += geo["lng"]
+        cm["count"] += 1
+        if not is_resolved:
+            cm["open_active"] += 1
+            if urg in {"Critical", "High"}:
+                cm["critical_high"] += 1
+
+    density_zones: List[Dict[str, Any]] = []
+    max_zone_score = max(
+        (z["total"] + z["critical_high"] * 0.6 + z["sla_overdue"] * 0.5 for z in zone_map.values()),
+        default=1.0,
+    )
+    for z in zone_map.values():
+        cnt = z["total"]
+        zone_score = cnt + z["critical_high"] * 0.6 + z["sla_overdue"] * 0.5
+        density_zones.append(
+            {
+                "zone_name": z["zone_name"],
+                "city": z["city"],
+                "lat": round(z["lat_sum"] / cnt, 6),
+                "lng": round(z["lng_sum"] / cnt, 6),
+                "total": cnt,
+                "open_active": z["open_active"],
+                "critical_high": z["critical_high"],
+                "sla_overdue": z["sla_overdue"],
+                "top_department": z["dept_counts"].most_common(1)[0][0] if z["dept_counts"] else "",
+                "heat_intensity": round(min(1.0, zone_score / max(1.0, max_zone_score)), 2),
+                "reference_ids": z["reference_ids"][:6],
+            }
+        )
+    density_zones.sort(key=lambda x: (x["total"], x["critical_high"], x["open_active"]), reverse=True)
+
+    focus_clusters = []
+    for c in city_map.values():
+        cnt = c["count"]
+        focus_clusters.append(
+            {
+                "name": c["city"],
+                "count": cnt,
+                "open_active": c["open_active"],
+                "critical_high": c["critical_high"],
+                "lat": round(c["lat_sum"] / cnt, 6),
+                "lng": round(c["lng_sum"] / cnt, 6),
+                "zoom": 12,
+            }
+        )
+    focus_clusters.sort(key=lambda x: x["count"], reverse=True)
+
+    if points:
+        lats = [p["lat"] for p in points]
+        lngs = [p["lng"] for p in points]
+        span = max(max(lats) - min(lats), max(lngs) - min(lngs))
+        if span < 1.2:
+            center_lat = round(sum(lats) / len(lats), 5)
+            center_lng = round(sum(lngs) / len(lngs), 5)
+            default_zoom = 12
+        else:
+            center_lat, center_lng, default_zoom = 20.5937, 78.9629, 5
+    else:
+        center_lat, center_lng, default_zoom = 20.5937, 78.9629, 5
+
+    return {
+        "total_mapped": len(points),
+        "gps_verified_count": gps_verified,
+        "hotspot_zone_count": len(density_zones),
+        "center": {"lat": center_lat, "lng": center_lng, "zoom": default_zoom},
+        "focus_clusters": focus_clusters,
+        "density_zones": density_zones,
+        "points": points,
+    }
+
+
+@app.get("/api/analytics/heatmap")
+def get_heatmap_analytics(
+    department: Optional[str] = Query(default=None),
+    urgency_level: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    timeframe: str = Query(default="all"),
+) -> Dict[str, Any]:
+    """Return geospatial complaint points and thermal zone density clusters for map visualization."""
+    records = _filter_by_timeframe(repo.list_all(), timeframe)
+    if department and department != "All":
+        records = [r for r in records if r["category"] == department]
+    if urgency_level == "urgent":
+        records = [r for r in records if r["urgency_level"] in {"Critical", "High"}]
+    elif urgency_level and urgency_level != "All":
+        records = [r for r in records if r["urgency_level"] == urgency_level]
+    if status == "active":
+        records = [r for r in records if r["status"] != "Resolved"]
+    elif status and status != "All":
+        records = [r for r in records if r["status"] == status]
+    return _build_geospatial_payload(records)
+
+
 @app.get("/api/analytics")
 def get_analytics(
     department: Optional[str] = Query(default=None),
@@ -474,21 +682,8 @@ def get_analytics(
     if all_records and not cached_topics:
         cached_topics = analyzer.refit_topics(all_records)
 
-    records = all_records
-    if timeframe in {"24h", "7d"}:
-        cutoff = datetime.now(timezone.utc) - (timedelta(hours=24) if timeframe == "24h" else timedelta(days=7))
-        filtered_tf = []
-        for r in records:
-            try:
-                dt = datetime.fromisoformat(r["created_at"])
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                if dt >= cutoff:
-                    filtered_tf.append(r)
-            except Exception:
-                filtered_tf.append(r)
-        records = filtered_tf
-
+    tf_records = _filter_by_timeframe(all_records, timeframe)
+    records = tf_records
     if department and department != "All":
         records = [r for r in records if r["category"] == department]
 
@@ -496,15 +691,6 @@ def get_analytics(
     status_counts = Counter(r["status"] for r in records)
     urgency_counts = Counter(r["urgency_level"] for r in records)
     lang_counts = Counter(r["language_name"] for r in records)
-
-    # Department workload breakdown (always computed over timeframe so scorecard table supports drill-down)
-    tf_records = all_records
-    if timeframe in {"24h", "7d"}:
-        cutoff = datetime.now(timezone.utc) - (timedelta(hours=24) if timeframe == "24h" else timedelta(days=7))
-        tf_records = [
-            r for r in all_records
-            if datetime.fromisoformat(r["created_at"]).replace(tzinfo=timezone.utc) >= cutoff
-        ]
 
     dept_breakdown: List[Dict[str, Any]] = []
     for dept_name, meta in DEPARTMENTS.items():
@@ -571,6 +757,7 @@ def get_analytics(
         "topics": cached_topics,
         "hotspots": [{"location": loc, "count": cnt} for loc, cnt in loc_counter.most_common(8)],
         "top_assets": [{"asset": asset, "count": cnt} for asset, cnt in asset_counter.most_common(8)],
+        "geospatial": _build_geospatial_payload(records),
         "duplicate_links": [
             {
                 "id": r["id"],

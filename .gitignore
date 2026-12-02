@@ -11,3 +11,7 @@ grievances.db-*
 uploads/*
 !uploads/.gitkeep
 .pytest_cache/
+.model_cache/
+*.safetensors
+*.bin
+*.pt

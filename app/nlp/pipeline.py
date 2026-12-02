@@ -46,8 +46,8 @@ class GrievanceNLPAnalyzer:
             submitted_location=submitted_location,
         )
 
-        # 3. Text classification & department routing
-        cls_res = self.classifier.predict(norm.canonical_text)
+        # 3. Text classification & department routing (Multilingual BERT + Ensemble)
+        cls_res = self.classifier.predict(norm.canonical_text, raw_text=combined_input)
 
         # 4. Sentiment analysis & urgency scoring
         sent_res = analyze_sentiment_and_urgency(combined_input, norm=norm, entities=entities)
@@ -63,6 +63,7 @@ class GrievanceNLPAnalyzer:
             existing_records=existing_records or [],
             exclude_id=exclude_id,
             target_gps=(gps_latitude, gps_longitude) if gps_latitude is not None and gps_longitude is not None else None,
+            target_raw=combined_input,
         )
 
         # Build concise English concept gloss for regional complaints

@@ -1,10 +1,13 @@
-"""Scikit-learn ensemble text classification and government department routing."""
+"""Multilingual BERT + Ensemble text classification and government department routing."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -12,11 +15,13 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import VotingClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.naive_bayes import ComplementNB
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.svm import LinearSVC
 
+from .bert_engine import BASE_DIR as PROJECT_BASE_DIR, get_bert_engine
 from .languages import normalize_for_nlp
 
 
@@ -409,7 +414,7 @@ class ClassificationResult:
 
 
 class GrievanceClassifier:
-    """Multi-feature soft-voting ensemble classifier for multilingual department routing."""
+    """Dual-view Multilingual BERT + subword/domain soft-voting ensemble classifier."""
 
     def __init__(self) -> None:
         word_tfidf = TfidfVectorizer(
@@ -452,27 +457,121 @@ class GrievanceClassifier:
                 ("clf", ensemble),
             ]
         )
+        self.bert_engine = get_bert_engine()
+        self.bert_clf: Optional[LogisticRegression] = None
+        self.bert_weight: float = 0.50
+        self.bert_active_: bool = False
+        self.bert_only_cv_accuracy_: float = 0.0
         self.classes_: List[str] = []
         self.cv_accuracy_: float = 0.0
         self.cv_f1_macro_: float = 0.0
         self._fit()
 
+    def _get_dual_bert_matrix(self, raw_texts: List[str], canon_texts: List[str]) -> Optional[np.ndarray]:
+        if not self.bert_engine.available:
+            return None
+
+        cache_dir = os.path.join(PROJECT_BASE_DIR, ".model_cache")
+        os.makedirs(cache_dir, exist_ok=True)
+        cache_path = os.path.join(cache_dir, "training_bert_emb.npz")
+        corpus_sig = hashlib.sha256(
+            json.dumps({"raw": raw_texts, "canon": canon_texts, "model": self.bert_engine.model_name}, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+
+        if os.path.exists(cache_path):
+            try:
+                loaded = np.load(cache_path, allow_pickle=False)
+                if str(loaded["sig"]) == corpus_sig:
+                    return loaded["X_dual"].astype(np.float32)
+            except Exception:
+                pass
+
+        emb_raw = self.bert_engine.encode_texts(raw_texts)
+        emb_canon = self.bert_engine.encode_texts(canon_texts)
+        if emb_raw is None or emb_canon is None:
+            return None
+
+        dual = np.hstack([emb_raw, emb_canon])
+        norms = np.linalg.norm(dual, axis=1, keepdims=True)
+        X_dual = (dual / np.clip(norms, 1e-9, None)).astype(np.float32)
+        try:
+            np.savez_compressed(cache_path, X_dual=X_dual, sig=np.array(corpus_sig))
+        except Exception:
+            pass
+        return X_dual
+
+    def _encode_single_dual(self, raw_text: str, canonical_text: str) -> Optional[np.ndarray]:
+        if not self.bert_engine.available:
+            return None
+        embs = self.bert_engine.encode_texts([raw_text, canonical_text])
+        if embs is None or len(embs) != 2:
+            return None
+        vec = np.concatenate([embs[0], embs[1]])
+        norm = float(np.linalg.norm(vec))
+        return (vec / max(norm, 1e-9)).reshape(1, -1)
+
     def _fit(self) -> None:
-        texts = [normalize_for_nlp(text).canonical_text for text, _ in TRAINING_SAMPLES]
-        labels = [label for _, label in TRAINING_SAMPLES]
+        raw_texts = [text for text, _ in TRAINING_SAMPLES]
+        canon_texts = [normalize_for_nlp(text).canonical_text for text in raw_texts]
+        labels = np.array([label for _, label in TRAINING_SAMPLES])
 
         skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-        acc_scores = cross_val_score(self.pipeline, texts, labels, cv=skf, scoring="accuracy")
-        f1_scores = cross_val_score(self.pipeline, texts, labels, cv=skf, scoring="f1_macro")
-        self.cv_accuracy_ = round(float(np.mean(acc_scores)), 4)
-        self.cv_f1_macro_ = round(float(np.mean(f1_scores)), 4)
+        X_dual = self._get_dual_bert_matrix(raw_texts, canon_texts)
 
-        self.pipeline.fit(texts, labels)
+        if X_dual is not None:
+            canon_arr = np.array(canon_texts)
+            oof_bert: List[np.ndarray] = []
+            oof_lex: List[np.ndarray] = []
+            oof_true: List[np.ndarray] = []
+            fold_classes: Optional[np.ndarray] = None
+
+            for tr_idx, va_idx in skf.split(canon_arr, labels):
+                b_clf = LogisticRegression(C=12.0, max_iter=2000, class_weight="balanced", random_state=42)
+                b_clf.fit(X_dual[tr_idx], labels[tr_idx])
+                oof_bert.append(b_clf.predict_proba(X_dual[va_idx]))
+
+                self.pipeline.fit(canon_arr[tr_idx].tolist(), labels[tr_idx])
+                oof_lex.append(self.pipeline.predict_proba(canon_arr[va_idx].tolist()))
+                oof_true.append(labels[va_idx])
+                fold_classes = b_clf.classes_
+
+            assert fold_classes is not None
+            probs_b = np.vstack(oof_bert)
+            probs_l = np.vstack(oof_lex)
+            y_true = np.concatenate(oof_true)
+            probs_fused = self.bert_weight * probs_b + (1.0 - self.bert_weight) * probs_l
+
+            preds_b = fold_classes[np.argmax(probs_b, axis=1)]
+            preds_fused = fold_classes[np.argmax(probs_fused, axis=1)]
+            self.bert_only_cv_accuracy_ = round(float(accuracy_score(y_true, preds_b)), 4)
+            self.cv_accuracy_ = round(float(accuracy_score(y_true, preds_fused)), 4)
+            self.cv_f1_macro_ = round(float(f1_score(y_true, preds_fused, average="macro")), 4)
+
+            self.bert_clf = LogisticRegression(C=12.0, max_iter=2000, class_weight="balanced", random_state=42)
+            self.bert_clf.fit(X_dual, labels)
+            self.pipeline.fit(canon_texts, labels)
+            self.bert_active_ = True
+        else:
+            acc_scores = cross_val_score(self.pipeline, canon_texts, labels, cv=skf, scoring="accuracy")
+            f1_scores = cross_val_score(self.pipeline, canon_texts, labels, cv=skf, scoring="f1_macro")
+            self.cv_accuracy_ = round(float(np.mean(acc_scores)), 4)
+            self.cv_f1_macro_ = round(float(np.mean(f1_scores)), 4)
+            self.pipeline.fit(canon_texts, labels)
+            self.bert_active_ = False
+
         self.classes_ = list(self.pipeline.classes_)
 
-    def predict(self, canonical_text: str) -> ClassificationResult:
-        """Classify normalized grievance text and return routing details."""
-        probs = self.pipeline.predict_proba([canonical_text])[0]
+    def predict(self, canonical_text: str, raw_text: Optional[str] = None) -> ClassificationResult:
+        """Classify grievance text via Multilingual BERT + hybrid ensemble and return routing details."""
+        lex_probs = self.pipeline.predict_proba([canonical_text])[0]
+        probs = lex_probs
+
+        if self.bert_active_ and self.bert_clf is not None:
+            dual_vec = self._encode_single_dual((raw_text or canonical_text).strip(), canonical_text)
+            if dual_vec is not None:
+                bert_probs = self.bert_clf.predict_proba(dual_vec)[0]
+                probs = self.bert_weight * bert_probs + (1.0 - self.bert_weight) * lex_probs
+
         ranked_idx = np.argsort(probs)[::-1]
 
         best_idx = int(ranked_idx[0])
@@ -501,7 +600,14 @@ class GrievanceClassifier:
 
     def get_model_summary(self) -> Dict[str, Any]:
         return {
-            "algorithm": "FeatureUnion(Word TF-IDF + Char-wb TF-IDF + Domain Signals) + VotingEnsemble(LogReg + Calibrated LinearSVC + ComplementNB)",
+            "algorithm": (
+                "Dual-View Multilingual BERT (paraphrase-multilingual-MiniLM-L12-v2) + Subword/Domain Hybrid Ensemble"
+                if self.bert_active_
+                else "FeatureUnion(Word TF-IDF + Char-wb TF-IDF + Domain Signals) + VotingEnsemble"
+            ),
+            "bert_active": self.bert_active_,
+            "bert_model": self.bert_engine.model_name if self.bert_active_ else None,
+            "bert_only_cv_accuracy": self.bert_only_cv_accuracy_,
             "training_samples": len(TRAINING_SAMPLES),
             "num_departments": len(self.classes_),
             "cv_5fold_accuracy": self.cv_accuracy_,

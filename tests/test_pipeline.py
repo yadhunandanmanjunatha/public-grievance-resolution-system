@@ -123,6 +123,36 @@ class TestMultilingualNLP(unittest.TestCase):
         accuracy = correct / len(unseen_cases)
         self.assertGreaterEqual(accuracy, 0.9375, msg=f"Unseen holdout got {correct}/{len(unseen_cases)}")
 
+    def test_bert_model_active_and_semantic_duplicate(self) -> None:
+        summary = self.analyzer.classifier.get_model_summary()
+        if summary["bert_active"]:
+            self.assertGreaterEqual(summary["bert_only_cv_accuracy"], 0.95)
+            self.assertIn("BERT", summary["algorithm"])
+            # Cross-lingual semantic duplicate paraphrase in Hindi vs English
+            base = self.analyzer.analyze(
+                text="Overhead electrical feeder sparking badly outside school gate in Rajendra Nagar",
+                submitted_location="Rajendra Nagar, Ward 12",
+            )
+            paraphrase_hi = self.analyzer.analyze(
+                text="राजेंद्र नगर में स्कूल के बाहर खंभे से चिंगारियां निकल रही हैं",
+                submitted_location="Rajendra Nagar, Ward 12",
+                existing_records=[
+                    {
+                        "id": 501,
+                        "reference_id": "GRV-2026-0501",
+                        "title": "Electrical sparking outside school",
+                        "description": "Overhead electrical feeder sparking badly outside school gate in Rajendra Nagar",
+                        "canonical_text": base["canonical_text"],
+                        "entities": base["entities"],
+                        "category": base["classification"]["category"],
+                        "status": "Open",
+                        "language_name": "English",
+                    }
+                ],
+            )
+            self.assertTrue(len(paraphrase_hi["duplicates"]["matches"]) >= 1)
+            self.assertGreaterEqual(paraphrase_hi["duplicates"]["matches"][0]["bert_similarity"], 0.35)
+
 
 class TestFastAPIEndpoints(unittest.TestCase):
     def test_end_to_end_api_flow(self) -> None:
@@ -332,6 +362,18 @@ class TestFastAPIEndpoints(unittest.TestCase):
                 a_json = analytics.json()
                 self.assertGreaterEqual(len(a_json["topics"]), 3)
                 self.assertGreaterEqual(a_json["summary"]["regional_language_count"], 6)
+                geo = a_json["geospatial"]
+                self.assertGreaterEqual(geo["total_mapped"], 18)
+                self.assertGreaterEqual(geo["gps_verified_count"], 3)
+                self.assertTrue(len(geo["density_zones"]) >= 5)
+                self.assertTrue(all("lat" in pt and "lng" in pt and "weight" in pt for pt in geo["points"]))
+
+                heatmap_urgent = client.get("/api/analytics/heatmap?urgency_level=urgent")
+                self.assertEqual(heatmap_urgent.status_code, 200)
+                hu_json = heatmap_urgent.json()
+                self.assertGreater(hu_json["total_mapped"], 0)
+                self.assertLessEqual(hu_json["total_mapped"], geo["total_mapped"])
+                self.assertTrue(all(pt["urgency_level"] in {"Critical", "High"} for pt in hu_json["points"]))
 
                 preview = client.post(
                     "/api/grievances/preview",
