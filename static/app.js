@@ -129,13 +129,16 @@
 
   function speakPortalSummary() {
     if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
     const s = state.analytics?.summary;
     const text = s
       ? `Public Grievance Redressal Portal. Total grievances tracked: ${s.total}. Resolved: ${s.resolved_count}. Active pending: ${s.open_active}. SLA overdue: ${s.sla_breached_count}. Call 1902 or 1533 for helpline support.`
       : "Public Grievance Redressal Portal. Call 1902 or 1533 for helpline support.";
-    const utter = new SpeechSynthesisUtterance(text);
-    window.speechSynthesis.speak(utter);
+    window.speechSynthesis.cancel();
+    setTimeout(() => {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = VOICE_LOCALE_MAP[state.uiLang] || "en-IN";
+      window.speechSynthesis.speak(utter);
+    }, 60);
   }
 
   const VOICE_LOCALE_MAP = {
@@ -176,8 +179,41 @@
     if (chatVoiceSel) chatVoiceSel.value = locale;
   }
 
-  /* ---------------- Speech-to-Text (Web Speech API) ---------------- */
-  function stopActiveSpeech() {
+  /* ---------------- Speech-to-Text (Web Speech API with Resilient Error & Locale Handling) ---------------- */
+  function setVoiceStatus(target, text, mode) {
+    if (target === "desc") {
+      const el = document.getElementById("voice-desc-status");
+      if (!el) return;
+      el.className = "voice-status" + (mode ? ` ${mode}` : "");
+      el.textContent = text || "";
+    } else {
+      const el = document.getElementById("voice-chat-status");
+      if (!el) return;
+      el.className = "voice-chat-status" + (text ? " active" : "");
+      el.textContent = text || "";
+    }
+  }
+
+  function formatSpeechError(errCode) {
+    if (errCode === "not-allowed" || errCode === "permission-denied") {
+      return "Microphone permission denied. Allow microphone access in your browser address bar, then try again.";
+    }
+    if (errCode === "service-not-allowed") {
+      return "Browser speech service is disabled. Enable Dictation / Speech Recognition in browser/macOS settings (or press Fn twice to use macOS Dictation).";
+    }
+    if (errCode === "network") {
+      return "Browser speech service unreachable (network/privacy blocker). In Brave/offline mode, use Chrome/Safari or press Fn twice for built-in macOS Dictation.";
+    }
+    if (errCode === "no-speech") {
+      return "No speech detected. Please speak clearly into your microphone and try again.";
+    }
+    if (errCode === "audio-capture") {
+      return "No active microphone detected. Please check your input device.";
+    }
+    return `Voice input error (${errCode}). You can also press Fn twice on macOS to dictate directly.`;
+  }
+
+  function stopActiveSpeech(preserveStatus) {
     if (!activeSpeechSession) return;
     const prev = activeSpeechSession;
     activeSpeechSession = null;
@@ -187,9 +223,7 @@
 
     const descBtn = document.getElementById("btn-voice-desc");
     const descLbl = document.getElementById("btn-voice-desc-lbl");
-    const descStatus = document.getElementById("voice-desc-status");
     const chatBtn = document.getElementById("btn-voice-chat");
-    const chatStatus = document.getElementById("voice-chat-status");
 
     if (descBtn) {
       descBtn.classList.remove("recording");
@@ -199,60 +233,58 @@
       const dict = (window.CIVIC_I18N && window.CIVIC_I18N[state.uiLang]) || window.CIVIC_I18N.en;
       descLbl.textContent = dict.btnVoiceInput || "Speak Complaint";
     }
-    if (descStatus && prev.target === "desc") descStatus.textContent = "";
     if (chatBtn) {
       chatBtn.classList.remove("recording");
       chatBtn.setAttribute("aria-pressed", "false");
     }
-    if (chatStatus) {
-      chatStatus.classList.remove("active");
-      chatStatus.textContent = "";
+    if (!preserveStatus) {
+      setVoiceStatus(prev.target, "", "");
     }
   }
 
-  function startSpeechDictation(target) {
-    if (activeSpeechSession && activeSpeechSession.target === target) {
-      stopActiveSpeech();
+  function startSpeechDictation(target, overrideLang) {
+    if (!overrideLang && activeSpeechSession && activeSpeechSession.target === target) {
+      stopActiveSpeech(false);
       return;
     }
-    stopActiveSpeech();
+    stopActiveSpeech(false);
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      const msg = "Speech-to-text is not supported in this browser. Please use Chrome, Edge, or Safari, or type your complaint.";
-      if (target === "desc") {
-        document.getElementById("voice-desc-status").textContent = msg;
-      } else {
-        const cs = document.getElementById("voice-chat-status");
-        cs.textContent = msg;
-        cs.classList.add("active");
-      }
+      setVoiceStatus(
+        target,
+        "Speech-to-Text API is unavailable in this browser. Open in Chrome/Edge/Safari, or press Fn twice on macOS to dictate.",
+        "error"
+      );
       return;
     }
 
-    const recognition = new SpeechRecognition();
     const isDesc = target === "desc";
     const langSel = document.getElementById(isDesc ? "voice-lang-desc" : "voice-lang-chat");
-    const langCode = (langSel && langSel.value) || VOICE_LOCALE_MAP[state.uiLang] || "en-IN";
+    const langCode = overrideLang || (langSel && langSel.value) || VOICE_LOCALE_MAP[state.uiLang] || navigator.language || "en-US";
 
+    const recognition = new SpeechRecognition();
     recognition.lang = langCode;
-    recognition.continuous = isDesc;
+    // Use single-utterance mode when fallback/retry or Safari to avoid premature continuous aborts
+    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+    recognition.continuous = isDesc && !isSafari;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
 
+    let hadError = false;
+    let retriedLocale = false;
     activeSpeechSession = { target, recognition };
 
     if (isDesc) {
       const btn = document.getElementById("btn-voice-desc");
       const lbl = document.getElementById("btn-voice-desc-lbl");
-      const statusEl = document.getElementById("voice-desc-status");
       const textarea = document.getElementById("inp-description");
       let committedBase = textarea.value.trim();
 
       btn.classList.add("recording");
       btn.setAttribute("aria-pressed", "true");
       lbl.textContent = "Stop Listening";
-      statusEl.textContent = `Listening (${langCode})... Speak your grievance clearly.`;
+      setVoiceStatus("desc", `Listening (${langCode})... Speak your grievance clearly.`, "active");
 
       recognition.onresult = (event) => {
         let interim = "";
@@ -269,32 +301,32 @@
       };
 
       recognition.onerror = (event) => {
-        const errHint =
-          event.error === "not-allowed"
-            ? "Microphone permission denied. Please allow microphone access in browser settings."
-            : event.error === "no-speech"
-            ? "No speech detected. Try speaking closer to the microphone."
-            : `Voice input error: ${event.error}`;
-        stopActiveSpeech();
-        document.getElementById("voice-desc-status").textContent = errHint;
+        if (event.error === "language-not-supported" && langCode !== "en-US" && !overrideLang) {
+          retriedLocale = true;
+          stopActiveSpeech(false);
+          startSpeechDictation("desc", "en-US");
+          return;
+        }
+        hadError = true;
+        stopActiveSpeech(true);
+        setVoiceStatus("desc", formatSpeechError(event.error), "error");
       };
 
       recognition.onend = () => {
-        if (activeSpeechSession && activeSpeechSession.recognition === recognition) {
-          stopActiveSpeech();
+        if (retriedLocale) return;
+        if (!hadError && activeSpeechSession && activeSpeechSession.recognition === recognition) {
+          stopActiveSpeech(false);
           runIntakePreview();
         }
       };
     } else {
       const btn = document.getElementById("btn-voice-chat");
-      const statusEl = document.getElementById("voice-chat-status");
       const inputEl = document.getElementById("helpdesk-input");
       let finalTranscript = "";
 
       btn.classList.add("recording");
       btn.setAttribute("aria-pressed", "true");
-      statusEl.textContent = `Listening (${langCode})... Speak your question`;
-      statusEl.classList.add("active");
+      setVoiceStatus("chat", `Listening (${langCode})... Speak your question`, "active");
 
       recognition.onresult = (event) => {
         let interim = "";
@@ -310,26 +342,28 @@
       };
 
       recognition.onerror = (event) => {
-        const errHint =
-          event.error === "not-allowed"
-            ? "Microphone permission denied."
-            : event.error === "no-speech"
-            ? "No speech detected."
-            : `Voice error: ${event.error}`;
-        stopActiveSpeech();
-        const cs = document.getElementById("voice-chat-status");
-        cs.textContent = errHint;
-        cs.classList.add("active");
+        if (event.error === "language-not-supported" && langCode !== "en-US" && !overrideLang) {
+          retriedLocale = true;
+          stopActiveSpeech(false);
+          startSpeechDictation("chat", "en-US");
+          return;
+        }
+        hadError = true;
+        stopActiveSpeech(true);
+        setVoiceStatus("chat", formatSpeechError(event.error), "error");
       };
 
       recognition.onend = () => {
-        const textToSend = finalTranscript.trim() || inputEl.value.trim();
+        if (retriedLocale || hadError) return;
+        const textToSend = finalTranscript.trim();
         if (activeSpeechSession && activeSpeechSession.recognition === recognition) {
-          stopActiveSpeech();
+          stopActiveSpeech(false);
         }
         if (textToSend) {
           inputEl.value = "";
           sendHelpdeskQuery(textToSend);
+        } else {
+          setVoiceStatus("chat", "No speech captured. Tap the microphone and speak clearly.", "error");
         }
       };
     }
@@ -337,7 +371,8 @@
     try {
       recognition.start();
     } catch (err) {
-      stopActiveSpeech();
+      stopActiveSpeech(true);
+      setVoiceStatus(target, `Unable to start microphone: ${err.message || err}`, "error");
     }
   }
 

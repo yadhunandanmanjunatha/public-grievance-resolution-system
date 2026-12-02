@@ -1105,7 +1105,22 @@ textarea.form-control {
   font-size: 12px;
   color: var(--gov-navy);
   min-height: 0;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.voice-status.active {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 5px 9px;
+  border-radius: 2px;
+}
+
+.voice-status.error {
+  background: var(--critical-bg);
+  color: var(--critical-text);
+  border: 1px solid var(--critical-border);
+  padding: 6px 10px;
+  border-radius: 2px;
 }
 
 .voice-chat-status {
